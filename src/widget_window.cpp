@@ -475,6 +475,7 @@ void WidgetWindow::OnMouseMove(int x, int y) {
 
 void WidgetWindow::OnMouseLeave() {
     trackingMouse_ = false;
+    wheelAccum_ = 0;
     if (state_.hovered != HitZone::None) {
         state_.hovered = HitZone::None;
         RenderNow();
@@ -598,9 +599,18 @@ void WidgetWindow::OnLButtonUp(int /*x*/, int /*y*/) {
 }
 
 void WidgetWindow::OnMouseWheel(short delta, WPARAM keys) {
-    if ((keys & MK_CONTROL) == 0 || delta == 0) return;
-    const int steps = delta / WHEEL_DELTA;
+    const bool ctrlHeld = ((keys & MK_CONTROL) != 0) || ((GetKeyState(VK_CONTROL) & 0x8000) != 0);
+    if (!ctrlHeld || delta == 0) {
+        wheelAccum_ = 0;
+        return;
+    }
+    if ((wheelAccum_ > 0 && delta < 0) || (wheelAccum_ < 0 && delta > 0)) {
+        wheelAccum_ = 0;
+    }
+    wheelAccum_ += static_cast<int>(delta);
+    const int steps = wheelAccum_ / WHEEL_DELTA;
     if (steps != 0) {
+        wheelAccum_ -= steps * WHEEL_DELTA;
         SetScalePct(config_.scalePct + steps * 5);
     }
 }

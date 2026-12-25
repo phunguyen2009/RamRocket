@@ -91,6 +91,7 @@ private:
     int dragStartPillX_ = 0;
     int dragStartPillY_ = 0;
     bool trackingMouse_ = false;
+    int wheelAccum_ = 0;
 
     bool cleaning_ = false;
     CleanReport pendingCleanReport_{};
