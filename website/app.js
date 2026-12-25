@@ -38,7 +38,21 @@
       ctrl_bg_light: 'Light',
       ctrl_bg_grid: 'Grid',
       ctrl_try_ini: 'Test .ini',
+      ctrl_submit_skin: 'Submit Skin',
       drop_hint: 'Drop a RamRocket .ini skin file here to preview',
+      submit_title: 'Submit a Community Skin',
+      submit_desc:
+        'Load or paste your RamRocket .ini skin to validate and preview it live, then submit to GitHub. Merged skins in themes/ appear on this page automatically.',
+      submit_pick_file: 'Load .ini File',
+      submit_use_current: 'Use Active Skin as Base',
+      submit_author_label: 'Author credit',
+      submit_filename_label: 'File name',
+      submit_ini_label: 'Skin .ini content',
+      submit_preview_btn: 'Preview on Stage',
+      submit_issue_btn: 'Submit via GitHub Issue →',
+      submit_pr_btn: 'Open Pull Request →',
+      submit_status_ok: 'Valid .ini skin ready to submit:',
+      submit_status_empty: 'Load a .ini file or paste your skin text to validate.',
       custom_skin_loaded: 'Loaded custom skin:',
       custom_skin_err: 'Could not read that .ini file.',
       sec_quickstart_title: 'Quick start',
@@ -130,7 +144,21 @@
       ctrl_bg_light: 'Nền sáng',
       ctrl_bg_grid: 'Lưới',
       ctrl_try_ini: 'Thử file .ini',
+      ctrl_submit_skin: 'Gửi skin',
       drop_hint: 'Thả file skin .ini của RamRocket vào đây để xem trước',
+      submit_title: 'Gửi skin cộng đồng lên RamRocket',
+      submit_desc:
+        'Chọn hoặc dán nội dung file .ini để kiểm tra lỗi màu và xem trước trực tiếp, sau đó gửi lên GitHub. Skin được duyệt vào themes/ sẽ tự hiện trên web.',
+      submit_pick_file: 'Chọn file .ini',
+      submit_use_current: 'Lấy skin đang xem làm mẫu',
+      submit_author_label: 'Tên tác giả / @GitHub',
+      submit_filename_label: 'Tên file (.ini)',
+      submit_ini_label: 'Nội dung file .ini',
+      submit_preview_btn: 'Xem thử trên widget',
+      submit_issue_btn: 'Gửi qua GitHub Issue →',
+      submit_pr_btn: 'Tạo Pull Request →',
+      submit_status_ok: 'File .ini hợp lệ, sẵn sàng gửi:',
+      submit_status_empty: 'Hãy chọn file .ini hoặc dán nội dung skin để kiểm tra.',
       custom_skin_loaded: 'Đã nạp skin tùy chỉnh:',
       custom_skin_err: 'Không đọc được file .ini đó.',
       sec_quickstart_title: 'Cách cài và dùng nhanh',
@@ -438,6 +466,204 @@
     }
   }
 
+  async function fetchLiveSkins() {
+    if (window.location.protocol === 'file:') return;
+    try {
+      const res = await fetch('/api/skins', { headers: { Accept: 'application/json' } });
+      if (!res.ok) return;
+      const list = await res.json();
+      if (!Array.isArray(list) || list.length === 0) return;
+
+      const activeId = skins[activeSkinIdx] ? skins[activeSkinIdx].id : 'obsidian-glass';
+      const customSkins = skins.filter((s) => s.isCustom);
+      const next = [];
+      for (let i = 0; i < list.length && i < 60; i++) {
+        const item = list[i];
+        if (!item || typeof item.id !== 'string' || typeof item.ini !== 'string' || !item.ini.trim()) continue;
+        next.push({
+          id: item.id,
+          file: typeof item.file === 'string' ? item.file : `${item.id}.ini`,
+          githubUrl: P.isTrustedGitHubUrl(item.githubUrl)
+            ? item.githubUrl
+            : `https://github.com/phunguyen2009/RamRocket/blob/main/themes/${item.id}.ini`,
+          ini: item.ini.trim(),
+          theme: P.parseThemeText(item.id, item.ini),
+          isCustom: false
+        });
+      }
+      if (next.length === 0) return;
+
+      skins.length = 0;
+      next.forEach((s) => skins.push(s));
+      customSkins.forEach((s) => skins.push(s));
+      const foundIdx = skins.findIndex((s) => s.id === activeId);
+      activeSkinIdx = foundIdx >= 0 ? foundIdx : 0;
+      if (widget) widget.setTheme(skins[activeSkinIdx].theme);
+      renderSkinPills();
+      updateIniInspector();
+    } catch (_) {
+      // Offline or static host without /api/skins: bundled STARTER_SKINS stays active.
+    }
+  }
+
+  function setupSubmitDialog() {
+    const dialog = el('submit-skin-dialog');
+    if (!dialog || typeof dialog.showModal !== 'function') return;
+
+    const openBtn = el('ctrl-submit-skin-btn');
+    const openLink = el('open-submit-skin-link');
+    const closeBtn = el('submit-dialog-close');
+    const pickFileBtn = el('submit-pick-file-btn');
+    const fileInput = el('submit-ini-file-input');
+    const useCurBtn = el('submit-use-current-btn');
+    const authorInput = el('submit-author-input');
+    const fileNameInput = el('submit-filename-input');
+    const ta = el('submit-ini-textarea');
+    const statusBox = el('submit-validation-box');
+    const previewBtn = el('submit-preview-btn');
+    const issueBtn = el('submit-issue-btn');
+    const prBtn = el('submit-pr-btn');
+
+    let userEditedFilename = false;
+
+    function syncValidation() {
+      const raw = ta ? ta.value : '';
+      if (!raw.trim()) {
+        if (statusBox) {
+          statusBox.className = 'submit-status';
+          statusBox.textContent = t('submit_status_empty');
+        }
+        if (issueBtn) issueBtn.classList.add('is-disabled');
+        if (prBtn) prBtn.classList.add('is-disabled');
+        return null;
+      }
+
+      const res = P.validateSkinIni(raw);
+      if (!res.valid) {
+        if (statusBox) {
+          statusBox.className = 'submit-status is-err';
+          statusBox.textContent = res.errors.join('\n');
+        }
+        if (issueBtn) issueBtn.classList.add('is-disabled');
+        if (prBtn) prBtn.classList.add('is-disabled');
+        return res;
+      }
+
+      if (fileNameInput && !userEditedFilename) {
+        fileNameInput.value = res.suggestedFile;
+      }
+      if (authorInput && !authorInput.value.trim() && res.theme.author && res.theme.author !== 'RamRocket') {
+        authorInput.value = res.theme.author;
+      }
+
+      const urls = P.buildSubmissionUrls({
+        name: res.theme.name,
+        fileName: (fileNameInput && fileNameInput.value.trim()) || res.suggestedFile,
+        author: (authorInput && authorInput.value.trim()) || res.theme.author,
+        ini: raw
+      });
+
+      if (statusBox) {
+        statusBox.className = 'submit-status is-ok';
+        statusBox.textContent = `${t('submit_status_ok')} ${res.theme.name} (${urls.fileName} · ${res.theme.layout} · ${res.theme.cleanIcon})`;
+      }
+      if (issueBtn) {
+        issueBtn.href = urls.issueUrl;
+        issueBtn.classList.remove('is-disabled');
+      }
+      if (prBtn) {
+        prBtn.href = urls.prUrl;
+        prBtn.classList.remove('is-disabled');
+      }
+      return res;
+    }
+
+    function openDialog() {
+      const active = skins[activeSkinIdx];
+      if (ta && !ta.value.trim() && active && active.isCustom) {
+        ta.value = active.ini;
+        userEditedFilename = false;
+      }
+      syncValidation();
+      dialog.showModal();
+    }
+
+    if (openBtn) openBtn.addEventListener('click', openDialog);
+    if (openLink) {
+      openLink.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        openDialog();
+      });
+    }
+    if (closeBtn) closeBtn.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', (ev) => {
+      if (ev.target === dialog) dialog.close();
+    });
+
+    if (pickFileBtn && fileInput) {
+      pickFileBtn.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', () => {
+        const f = fileInput.files && fileInput.files[0];
+        if (!f || f.size > 131072) return;
+        const r = new FileReader();
+        r.onload = () => {
+          if (ta) ta.value = String(r.result || '').trim();
+          if (fileNameInput) {
+            fileNameInput.value = P.slugifySkinFilename(f.name);
+            userEditedFilename = true;
+          }
+          syncValidation();
+        };
+        r.readAsText(f);
+        fileInput.value = '';
+      });
+    }
+
+    if (useCurBtn) {
+      useCurBtn.addEventListener('click', () => {
+        const s = skins[activeSkinIdx];
+        if (!s || !ta) return;
+        ta.value = s.ini;
+        userEditedFilename = false;
+        syncValidation();
+      });
+    }
+
+    if (ta) ta.addEventListener('input', syncValidation);
+    if (authorInput) authorInput.addEventListener('input', syncValidation);
+    if (fileNameInput) {
+      fileNameInput.addEventListener('input', () => {
+        userEditedFilename = true;
+        syncValidation();
+      });
+    }
+
+    if (previewBtn) {
+      previewBtn.addEventListener('click', () => {
+        const res = syncValidation();
+        if (!res || !res.valid || !ta) return;
+        const fileName = P.slugifySkinFilename((fileNameInput && fileNameInput.value.trim()) || res.suggestedFile);
+        const entry = {
+          id: fileName.replace(/\.ini$/i, ''),
+          file: fileName,
+          githubUrl: null,
+          ini: ta.value.trim(),
+          theme: res.theme,
+          isCustom: true
+        };
+        const existingIdx = skins.findIndex((x) => x.isCustom && x.file.toLowerCase() === fileName.toLowerCase());
+        if (existingIdx >= 0) {
+          skins[existingIdx] = entry;
+          selectSkin(existingIdx);
+        } else {
+          skins.push(entry);
+          selectSkin(skins.length - 1);
+        }
+        dialog.close();
+      });
+    }
+  }
+
   function init() {
     const mount = el('widget-stage-mount');
     if (mount) {
@@ -611,11 +837,13 @@
       });
     }
 
+    setupSubmitDialog();
     renderSkinPills();
     updateIniInspector();
     updateBuildCommandUi();
     applyTranslations();
     fetchLiveRelease();
+    fetchLiveSkins();
   }
 
   if (document.readyState === 'loading') {

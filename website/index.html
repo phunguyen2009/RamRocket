@@ -106,6 +106,7 @@
                 <button type="button" data-stage-bg="grid" aria-pressed="false" data-i18n="ctrl_bg_grid">Grid</button>
               </div>
               <button type="button" id="ctrl-try-ini-btn" class="tool-btn" data-i18n="ctrl_try_ini">Test .ini</button>
+              <button type="button" id="ctrl-submit-skin-btn" class="tool-btn" data-i18n="ctrl_submit_skin">Submit Skin</button>
               <input type="file" id="custom-ini-input" accept=".ini,text/plain" hidden>
             </div>
           </div>
@@ -235,7 +236,7 @@
                 <span data-i18n="skins_guide_link">Read 1-page Skin Authoring Guide</span>
                 <span aria-hidden="true">→</span>
               </a>
-              <a class="inline-row-link" href="https://github.com/phunguyen2009/RamRocket/issues/new?template=theme_submission.yml" target="_blank" rel="noopener noreferrer">
+              <a id="open-submit-skin-link" class="inline-row-link" href="https://github.com/phunguyen2009/RamRocket/issues/new?template=theme_submission.yml" target="_blank" rel="noopener noreferrer">
                 <span data-i18n="skins_submit_link">Submit a Community Skin (GitHub Issue)</span>
                 <span aria-hidden="true">→</span>
               </a>
@@ -355,6 +356,43 @@
     <div class="lightbox-inner">
       <button type="button" id="preview-lightbox-close" class="lightbox-close" aria-label="Close preview">×</button>
       <img src="themes-preview.png" alt="Full resolution RamRocket starter skins preview">
+    </div>
+  </dialog>
+
+  <dialog id="submit-skin-dialog" class="submit-dialog">
+    <div class="submit-dialog-head">
+      <h3 data-i18n="submit_title">Submit a Community Skin</h3>
+      <button type="button" id="submit-dialog-close" class="tool-btn tool-btn-sm" aria-label="Close">×</button>
+    </div>
+    <div class="submit-dialog-body">
+      <p class="submit-desc" data-i18n="submit_desc">
+        Load or paste your RamRocket .ini skin to validate and preview it live, then submit to GitHub. Merged skins in themes/ appear on this page automatically.
+      </p>
+      <div class="submit-toolbar">
+        <button type="button" id="submit-pick-file-btn" class="tool-btn" data-i18n="submit_pick_file">Load .ini File</button>
+        <button type="button" id="submit-use-current-btn" class="tool-btn" data-i18n="submit_use_current">Use Active Skin as Base</button>
+        <input type="file" id="submit-ini-file-input" accept=".ini,text/plain" hidden>
+      </div>
+      <div class="submit-fields">
+        <label>
+          <span data-i18n="submit_author_label">Author credit</span>
+          <input type="text" id="submit-author-input" placeholder="@your-handle" autocomplete="off">
+        </label>
+        <label>
+          <span data-i18n="submit_filename_label">File name</span>
+          <input type="text" id="submit-filename-input" placeholder="my-skin.ini" autocomplete="off">
+        </label>
+      </div>
+      <label class="submit-ta-label">
+        <span data-i18n="submit_ini_label">Skin .ini content</span>
+        <textarea id="submit-ini-textarea" rows="10" spellcheck="false" placeholder="[Meta]&#10;name=My Skin&#10;author=@handle&#10;..."></textarea>
+      </label>
+      <div id="submit-validation-box" class="submit-status" aria-live="polite"></div>
+      <div class="submit-actions">
+        <button type="button" id="submit-preview-btn" class="tool-btn" data-i18n="submit_preview_btn">Preview on Stage</button>
+        <a id="submit-issue-btn" class="btn-primary btn-sm-primary" href="https://github.com/phunguyen2009/RamRocket/issues/new?template=theme_submission.yml" target="_blank" rel="noopener noreferrer" data-i18n="submit_issue_btn">Submit via GitHub Issue →</a>
+        <a id="submit-pr-btn" class="tool-btn" href="https://github.com/phunguyen2009/RamRocket/new/main/themes" target="_blank" rel="noopener noreferrer" data-i18n="submit_pr_btn">Open Pull Request →</a>
+      </div>
     </div>
   </dialog>
 

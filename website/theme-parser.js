@@ -294,6 +294,103 @@
     };
   }
 
+  function slugifySkinFilename(name) {
+    const raw = String(name || '')
+      .trim()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\.ini$/i, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+    return (raw || 'custom-skin') + '.ini';
+  }
+
+  function validateSkinIni(content) {
+    const text = typeof content === 'string' ? content.replace(/^\uFEFF/, '').trim() : '';
+    const errors = [];
+    if (!text) {
+      return { valid: false, errors: ['INI content is empty.'], theme: null, suggestedFile: 'custom-skin.ini' };
+    }
+    if (text.length > 16384) {
+      errors.push('INI file exceeds 16 KB limit.');
+    }
+
+    let hasName = false;
+    let validColorCount = 0;
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line || line.startsWith('#') || line.startsWith(';') || line.startsWith('[')) continue;
+      const eq = line.indexOf('=');
+      if (eq < 0) continue;
+      const key = line.slice(0, eq).trim().toLowerCase();
+      const val = line.slice(eq + 1).trim();
+
+      if (key === 'name' && val) hasName = true;
+      if (Object.prototype.hasOwnProperty.call(COLOR_KEYS, key)) {
+        if (parseHexColor(val)) {
+          validColorCount++;
+        } else {
+          errors.push(`Line ${i + 1}: invalid hex color for ${key} (${val || 'empty'}). Use #AARRGGBB or #RRGGBB.`);
+        }
+      }
+      if (key === 'layout_style') {
+        const lo = val.toLowerCase();
+        if (!['capsule', 'compact', 'cards', 'bento'].includes(lo)) {
+          errors.push(`Line ${i + 1}: unknown layout_style "${val}" (use capsule, compact, or cards).`);
+        }
+      }
+      if (key === 'clean_icon') {
+        const lo = val.toLowerCase();
+        if (!['spark', 'bolt', 'sweep', 'ring'].includes(lo)) {
+          errors.push(`Line ${i + 1}: unknown clean_icon "${val}" (use spark, bolt, sweep, or ring).`);
+        }
+      }
+    }
+
+    if (!hasName) errors.push('Missing "name=" under [Meta].');
+    if (validColorCount === 0) errors.push('Add at least one valid color key under [Colors] (e.g. bg_top, accent).');
+
+    const theme = parseThemeText('preview', text);
+    return {
+      valid: errors.length === 0,
+      errors,
+      theme,
+      suggestedFile: slugifySkinFilename(theme.name)
+    };
+  }
+
+  function buildSubmissionUrls(opts) {
+    const name = String((opts && opts.name) || 'Custom Skin').trim();
+    const fileName = slugifySkinFilename((opts && opts.fileName) || name);
+    const author = String((opts && opts.author) || '').trim();
+    const ini = String((opts && opts.ini) || '').trim();
+
+    const issueParams = new URLSearchParams({
+      template: 'theme_submission.yml',
+      title: `[Skin] ${name}`,
+      skin_name: `${name} (${fileName})`,
+      author: author || '@your-handle',
+      ini_content: ini
+    });
+    const issueUrl = `https://github.com/phunguyen2009/RamRocket/issues/new?${issueParams.toString()}`;
+
+    const prParams = new URLSearchParams({
+      filename: fileName,
+      value: ini + '\n'
+    });
+    const prUrl = `https://github.com/phunguyen2009/RamRocket/new/main/themes?${prParams.toString()}`;
+
+    return {
+      fileName,
+      issueUrl,
+      prUrl,
+      tooLongForUrl: issueUrl.length > 7500
+    };
+  }
+
   const exportObj = {
     FALLBACK_RELEASE,
     clamp,
@@ -310,7 +407,10 @@
     formatBytesCompact,
     resolveCssFont,
     isTrustedGitHubUrl,
-    parseGitHubRelease
+    parseGitHubRelease,
+    slugifySkinFilename,
+    validateSkinIni,
+    buildSubmissionUrls
   };
 
   if (typeof module !== 'undefined' && module.exports) {
