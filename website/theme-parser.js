@@ -4,12 +4,12 @@
   'use strict';
 
   const FALLBACK_RELEASE = {
-    tag: 'v1.0.0',
-    name: 'v1.0.0',
-    releaseUrl: 'https://github.com/phunguyen2009/RamRocket/releases/tag/v1.0.0',
+    tag: 'v1.1.0',
+    name: 'v1.1.0',
+    releaseUrl: 'https://github.com/phunguyen2009/RamRocket/releases/tag/v1.1.0',
     downloadUrl: 'https://github.com/phunguyen2009/RamRocket/releases/latest/download/RamRocket-x64.zip',
     assetName: 'RamRocket-x64.zip',
-    assetSizeBytes: 188334,
+    assetSizeBytes: 190579,
     publishedAt: null,
     isLive: false
   };
