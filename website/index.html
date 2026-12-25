@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RamRocket — Lightweight Windows Desktop Monitor &amp; Honest RAM Trimmer</title>
+  <meta name="description" content="Download RamRocket: a ~465 KB portable C++20 / Win32 floating RAM, CPU, and Disk monitor with honest memory trimming, 0 kernel drivers, live 65%–200% sizing, and hot-reloadable .ini skins.">
+  <meta property="og:title" content="RamRocket — Portable Win32 Monitor &amp; Honest RAM Trimmer">
+  <meta property="og:description" content="~465 KB portable Windows x64 utility, 0 kernel drivers, live custom sizing, and community .ini skins.">
+  <meta property="og:image" content="themes-preview.png">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23121622'/%3E%3Cpath fill='%237B93FF' d='M16 5.5C17.5 13 19 14.5 26.5 16C19 17.5 17.5 19 16 26.5C14.5 19 13 17.5 5.5 16C13 14.5 14.5 13 16 5.5Z'/%3E%3Ccircle cx='22' cy='9.5' r='1.8' fill='%237B93FF'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top" aria-label="RamRocket Home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="-17 -17 34 34" width="18" height="18">
+            <path fill="currentColor" d="M 0 -9.6 C 1.4 -2.8, 2.8 -1.4, 9.6 0 C 2.8 1.4, 1.4 2.8, 0 9.6 C -1.4 2.8, -2.8 1.4, -9.6 0 C -2.8 -1.4, -1.4 -2.8, 0 -9.6 Z"/>
+            <circle fill="currentColor" cx="5.8" cy="-6.4" r="1.7"/>
+          </svg>
+        </span>
+        <span class="brand-name">RamRocket</span>
+        <span class="ver-badge" id="nav-version-badge">v1.0.0</span>
+      </a>
+
+      <nav class="topnav" aria-label="Primary">
+        <a href="#download" data-i18n="nav_download">Download</a>
+        <a href="#skins" data-i18n="nav_preview">Skins</a>
+        <a href="#quickstart" data-i18n="nav_install">Quick Start</a>
+        <a href="https://github.com/phunguyen2009/RamRocket" target="_blank" rel="noopener noreferrer" class="topnav-gh">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+          </svg>
+          <span data-i18n="nav_github">GitHub</span>
+        </a>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" data-lang-btn="en" class="is-active" aria-pressed="true">EN</button>
+          <button type="button" data-lang-btn="vi" aria-pressed="false">VI</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero: Direct Download + Interactive Live Widget Stage -->
+    <section class="hero" id="download">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <h1 data-i18n="hero_title">A 465 KB floating desktop monitor and honest RAM trimmer.</h1>
+          <p class="hero-lead" data-i18n="hero_lead">
+            Live RAM, CPU, and Disk telemetry in a portable Win32 executable with zero kernel drivers, zero background services, freely resizable HUD (65%–200%), and hot-reloadable .ini skins.
+          </p>
+
+          <div class="cta-group">
+            <a id="primary-download-btn"
+               class="btn-primary"
+               href="https://github.com/phunguyen2009/RamRocket/releases/latest/download/RamRocket-x64.zip"
+               rel="noopener noreferrer">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 2.2v8.1M4.6 7.4L8 10.8l3.4-3.4M2.5 13.5h11"/>
+              </svg>
+              <span class="btn-primary-text">
+                <strong id="primary-download-label">Download RamRocket-x64.zip</strong>
+                <small id="primary-download-meta">v1.0.0 · 184 KB</small>
+              </span>
+            </a>
+
+            <a class="btn-secondary"
+               href="https://github.com/phunguyen2009/RamRocket"
+               target="_blank"
+               rel="noopener noreferrer">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+              </svg>
+              <span data-i18n="btn_github_repo">GitHub Repository</span>
+            </a>
+          </div>
+
+          <div class="sub-links">
+            <a href="https://github.com/phunguyen2009/RamRocket/releases" target="_blank" rel="noopener noreferrer" data-i18n="link_all_releases">All Releases</a>
+            <span class="sep" aria-hidden="true">/</span>
+            <a href="https://github.com/phunguyen2009/RamRocket/archive/refs/heads/main.zip" rel="noopener noreferrer" data-i18n="link_source_zip">Source Code (GPL-2.0)</a>
+            <span class="sep" aria-hidden="true">/</span>
+            <a href="https://github.com/phunguyen2009/RamRocket/actions/workflows/build.yml" target="_blank" rel="noopener noreferrer" data-i18n="link_build_ci">CI Builds</a>
+          </div>
+
+          <ul class="fact-strip">
+            <li data-i18n="meta_platform">Windows 10/11 x64</li>
+            <li data-i18n="meta_portable">Portable ZIP (no installer)</li>
+            <li class="fact-ok" data-i18n="meta_drivers">0 Kernel Drivers</li>
+            <li data-i18n="meta_license">GPL-2.0 Open Source</li>
+          </ul>
+        </div>
+
+        <!-- Interactive Preview Workbench -->
+        <div class="workbench" aria-label="Interactive RamRocket Preview">
+          <div class="workbench-bar">
+            <span class="workbench-title" data-i18n="stage_label">Interactive widget preview</span>
+            <div class="workbench-bar-right">
+              <div class="bg-switch" role="group" aria-label="Desktop background">
+                <button type="button" data-stage-bg="dark" class="is-active" aria-pressed="true" data-i18n="ctrl_bg_dark">Dark</button>
+                <button type="button" data-stage-bg="light" aria-pressed="false" data-i18n="ctrl_bg_light">Light</button>
+                <button type="button" data-stage-bg="grid" aria-pressed="false" data-i18n="ctrl_bg_grid">Grid</button>
+              </div>
+              <button type="button" id="ctrl-try-ini-btn" class="tool-btn" data-i18n="ctrl_try_ini">Test .ini</button>
+              <input type="file" id="custom-ini-input" accept=".ini,text/plain" hidden>
+            </div>
+          </div>
+
+          <div class="desktop-stage" id="desktop-stage-surface" data-bg="dark">
+            <div class="stage-drop-overlay" aria-hidden="true" data-i18n="drop_hint">Drop a RamRocket .ini skin file here to preview</div>
+            <div id="widget-stage-mount" class="widget-stage-mount"></div>
+            <div class="stage-taskbar-hint" aria-hidden="true">
+              <span class="tb-win"></span>
+              <span class="tb-pill"></span>
+              <span class="tb-tray">15:20</span>
+            </div>
+          </div>
+
+          <div class="workbench-footer">
+            <div class="skin-pills" id="skin-selector-list" role="group" aria-label="Starter Skins"></div>
+
+            <div class="workbench-controls">
+              <div class="ctrl-btn-row">
+                <button type="button" id="ctrl-trim-btn" class="tool-btn tool-btn-accent" data-i18n="ctrl_trim">Run Trim</button>
+                <button type="button" id="ctrl-drawer-btn" class="tool-btn" data-i18n="ctrl_drawer">Drawer</button>
+                <button type="button" id="ctrl-load-btn" class="tool-btn" data-i18n="ctrl_load_normal">Load: Normal</button>
+              </div>
+
+              <label class="scale-control" for="ctrl-scale-slider">
+                <span data-i18n="ctrl_scale">Scale</span>
+                <input id="ctrl-scale-slider" type="range" min="65" max="200" step="5" value="100">
+                <button type="button" id="ctrl-scale-value" class="scale-readout" title="Click to reset to 100%">100%</button>
+              </label>
+            </div>
+
+            <p class="stage-hint" data-i18n="stage_hint">Click the glyph to trim · Chevron to expand · Ctrl+Wheel to resize</p>
+            <p class="custom-skin-notice" id="custom-skin-notice" hidden></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Quick Start (3 concrete steps) -->
+    <section class="section" id="quickstart">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="sec_quickstart_title">Up and running in three steps</h2>
+        </div>
+
+        <ol class="steps-grid">
+          <li class="step-item">
+            <h3 data-i18n="step1_title">Download the portable ZIP</h3>
+            <p data-i18n="step1_body">Grab RamRocket-x64.zip from GitHub Releases. No installer, no background service, and standard user mode works right away.</p>
+          </li>
+          <li class="step-item">
+            <h3 data-i18n="step2_title">Extract exe + themes/ together</h3>
+            <p data-i18n="step2_body">Keep RamRocket.exe next to the themes/ folder. Settings save atomically to config.ini beside the binary (with %APPDATA% fallback in read-only folders).</p>
+          </li>
+          <li class="step-item">
+            <h3 data-i18n="step3_title">Run, resize, and swap skins live</h3>
+            <p data-i18n="step3_body">Click the glyph to trim RAM, hold Ctrl + Mouse Wheel to scale 65%–200%, or right-click to switch skins, adjust opacity, and lock position.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Section 3: Honest Memory Trimming & Measured Footprint -->
+    <section class="section" id="specs">
+      <div class="container split-two">
+        <div class="honest-copy">
+          <h2 data-i18n="sec_honest_title">Honest memory numbers, zero kernel bloat</h2>
+          <p data-i18n="honest_p1">
+            Commercial "RAM boosters" often bundle kernel filter drivers and background services (~100+ MB commit) while claiming "1.8 GB freed" just from flushing Standby Cache that Windows already counted as Available.
+          </p>
+          <p data-i18n="honest_p2">
+            RamRocket trims accessible working sets in user mode (EmptyWorkingSet) and optionally runs elevated NT memory-list cleanup (NtSetSystemInformation). Physical In-Use reduction is always reported separately from Standby Cache eviction.
+          </p>
+        </div>
+
+        <div class="spec-sheet">
+          <div class="spec-sheet-head" data-i18n="spec_heading">Measured Footprint (Windows 10 LTSC x64)</div>
+          <dl class="spec-list">
+            <div class="spec-row">
+              <dt data-i18n="spec_k_zip">Portable Release Archive</dt>
+              <dd id="spec-zip-size">184 KB (v1.0.0)</dd>
+            </div>
+            <div class="spec-row">
+              <dt data-i18n="spec_k_exe">Standalone .exe (MinGW static UCRT)</dt>
+              <dd>~465 KB</dd>
+            </div>
+            <div class="spec-row">
+              <dt data-i18n="spec_k_ram">Active Private Working Set / Commit</dt>
+              <dd>~5.2 MB / ~6.0 MB</dd>
+            </div>
+            <div class="spec-row">
+              <dt data-i18n="spec_k_drivers">Kernel Drivers / Background Services</dt>
+              <dd class="spec-good">0 / 0</dd>
+            </div>
+            <div class="spec-row">
+              <dt data-i18n="spec_k_deps">External Runtime DLLs</dt>
+              <dd data-i18n="spec_v_deps">None (Windows system DLLs + UCRT)</dd>
+            </div>
+            <div class="spec-row">
+              <dt data-i18n="spec_k_procs">Top Processes Query Scope</dt>
+              <dd data-i18n="spec_v_procs">Limited handle, queried only while expanded</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Skins Capture & Live INI Inspector -->
+    <section class="section" id="skins">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="sec_skins_title">Starter skins and live .ini source</h2>
+          <p class="section-desc" data-i18n="sec_skins_desc">
+            Every skin is a plain-text .ini file in themes/. Drop a file in, click Reload Skins, and it applies with zero restart. Select a skin above to inspect or download its exact .ini.
+          </p>
+        </div>
+
+        <div class="skins-grid">
+          <div class="capture-column">
+            <button type="button" class="capture-frame" id="preview-zoom-trigger" aria-label="Zoom RamRocket themes screenshot">
+              <img src="themes-preview.png" alt="RamRocket native Windows showcase of Obsidian Glass, Catppuccin Mocha, Taskbar Minimal, Nord Frost, and Cyber Mono skins" loading="lazy">
+            </button>
+            <p class="capture-caption" data-i18n="preview_caption">Rendered native capture (docs/themes-preview.png) — click to zoom</p>
+
+            <div class="skin-links-stack">
+              <a class="inline-row-link" href="https://github.com/phunguyen2009/RamRocket/blob/main/themes/README.md" target="_blank" rel="noopener noreferrer">
+                <span data-i18n="skins_guide_link">Read 1-page Skin Authoring Guide</span>
+                <span aria-hidden="true">→</span>
+              </a>
+              <a class="inline-row-link" href="https://github.com/phunguyen2009/RamRocket/issues/new?template=theme_submission.yml" target="_blank" rel="noopener noreferrer">
+                <span data-i18n="skins_submit_link">Submit a Community Skin (GitHub Issue)</span>
+                <span aria-hidden="true">→</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="ini-panel">
+            <div class="ini-panel-head">
+              <div>
+                <code id="ini-filename" class="ini-filename">themes/obsidian-glass.ini</code>
+                <div id="ini-meta-tags" class="ini-meta-tags">capsule · spark · r=12px · Segoe UI</div>
+              </div>
+              <div class="ini-actions">
+                <button type="button" id="ini-copy-btn" class="tool-btn" data-i18n="ini_copy">Copy .ini</button>
+                <button type="button" id="ini-download-btn" class="tool-btn" data-i18n="ini_download">Save .ini</button>
+                <a id="ini-github-link" class="tool-btn" href="https://github.com/phunguyen2009/RamRocket/blob/main/themes/obsidian-glass.ini" target="_blank" rel="noopener noreferrer" data-i18n="ini_view_gh">View on GitHub</a>
+              </div>
+            </div>
+            <pre class="ini-code"><code id="ini-source-code"></code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5: Build from Source + Complete GitHub Directory -->
+    <section class="section" id="github">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="sec_build_title">Build from source and repository links</h2>
+          <p class="section-desc" data-i18n="build_desc">
+            Requires Windows 10/11 (x64), CMake 3.20+, and either MinGW-w64 (UCRT GCC / Ninja) or Visual Studio 2022 (MSVC).
+          </p>
+        </div>
+
+        <div class="code-box">
+          <div class="code-box-head">
+            <div class="code-tabs" role="tablist">
+              <button type="button" role="tab" data-build-tab="mingw" class="is-active" aria-selected="true" data-i18n="tab_mingw">MinGW-w64 + Ninja</button>
+              <button type="button" role="tab" data-build-tab="msvc" aria-selected="false" data-i18n="tab_msvc">Visual Studio / MSVC</button>
+            </div>
+            <button type="button" id="build-copy-btn" class="tool-btn" data-i18n="copy_cmd">Copy</button>
+          </div>
+          <pre class="cmd-pre"><code id="build-cmd-code">powershell -ExecutionPolicy Bypass -File .\build.ps1</code></pre>
+        </div>
+
+        <div class="gh-directory">
+          <h3 class="gh-dir-title" data-i18n="gh_dir_title">GitHub &amp; Documentation Links</h3>
+          <div class="gh-cols">
+            <div class="gh-col">
+              <h4 data-i18n="gh_col_downloads">Downloads &amp; Releases</h4>
+              <ul>
+                <li><a href="https://github.com/phunguyen2009/RamRocket" target="_blank" rel="noopener noreferrer" data-i18n="gh_link_repo">Main Repository (phunguyen2009/RamRocket)</a></li>
+                <li><a id="gh-latest-release-link" href="https://github.com/phunguyen2009/RamRocket/releases/tag/v1.0.0" target="_blank" rel="noopener noreferrer" data-i18n="gh_link_latest">Latest Release Page</a></li>
+                <li><a id="gh-direct-zip-link" href="https://github.com/phunguyen2009/RamRocket/releases/latest/download/RamRocket-x64.zip" rel="noopener noreferrer" data-i18n="gh_link_zip">Direct Download (RamRocket-x64.zip)</a></li>
+                <li><a href="https://github.com/phunguyen2009/RamRocket/releases" target="_blank" rel="noopener noreferrer" data-i18n="gh_link_releases">All Releases &amp; Changelogs</a></li>
+                <li><a href="https://github.com/phunguyen2009/RamRocket/actions/workflows/build.yml" target="_blank" rel="noopener noreferrer" data-i18n="gh_link_ci">GitHub Actions Windows x64 CI</a></li>
+              </ul>
+            </div>
+
+            <div class="gh-col">
+              <h4 data-i18n="gh_col_code">Source &amp; Community</h4>
+              <ul>
+                <li><a href="https://github.com/phunguyen2009/RamRocket/tree/main/themes" target="_blank" rel="noopener noreferrer" data-i18n="gh_link_themes">themes/ Directory (9 Starter Skins)</a></li>
+                <li><a href="https://github.com/phunguyen2009/RamRocket/blob/main/themes/README.md" target="_blank" rel="noopener noreferrer" data-i18n="gh_link_theme_guide">Skin Authoring Guide (themes/README.md)</a></li>
+                <li><a href="https://github.com/phunguyen2009/RamRocket/issues/new?template=theme_submission.yml" target="_blank" rel="noopener noreferrer" data-i18n="gh_link_submit_skin">Community Skin Submission Form</a></li>
+                <li><a href="https://github.com/phunguyen2009/RamRocket/issues" target="_blank" rel="noopener noreferrer" data-i18n="gh_link_issues">Bug Reports &amp; Feature Requests</a></li>
+                <li><a href="https://github.com/phunguyen2009/RamRocket/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer" data-i18n="gh_link_contrib">Contributing Guide (CONTRIBUTING.md)</a></li>
+                <li><a href="https://github.com/phunguyen2009/RamRocket/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n="gh_link_license">GNU GPL v2.0 License</a></li>
+              </ul>
+            </div>
+
+            <div class="gh-col">
+              <h4 data-i18n="gh_col_docs">Localized READMEs</h4>
+              <ul class="lang-links">
+                <li><a href="https://github.com/phunguyen2009/RamRocket/blob/main/README.md" target="_blank" rel="noopener noreferrer">English (README.md)</a></li>
+                <li><a href="https://github.com/phunguyen2009/RamRocket/blob/main/docs/README.vi.md" target="_blank" rel="noopener noreferrer">Tiếng Việt (docs/README.vi.md)</a></li>
+                <li><a href="https://github.com/phunguyen2009/RamRocket/blob/main/docs/README.ru.md" target="_blank" rel="noopener noreferrer">Русский (docs/README.ru.md)</a></li>
+                <li><a href="https://github.com/phunguyen2009/RamRocket/blob/main/docs/README.zh-CN.md" target="_blank" rel="noopener noreferrer">简体中文 (docs/README.zh-CN.md)</a></li>
+                <li><a href="https://github.com/phunguyen2009/RamRocket/blob/main/docs/README.ja.md" target="_blank" rel="noopener noreferrer">日本語 (docs/README.ja.md)</a></li>
+                <li><a href="https://github.com/phunguyen2009/RamRocket/blob/main/docs/README.es.md" target="_blank" rel="noopener noreferrer">Español (docs/README.es.md)</a></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact Support Strip -->
+        <div class="support-strip">
+          <div class="support-info">
+            <h3 data-i18n="support_title">Support the Author</h3>
+            <p data-i18n="support_desc">RamRocket is free and GPL-2.0 open source. If it earns a spot on your desktop:</p>
+            <div class="support-links">
+              <a class="tool-btn" href="https://paypal.me/matthewnguyen286" target="_blank" rel="noopener noreferrer">PayPal.Me / matthewnguyen286</a>
+              <a class="tool-btn" href="https://www.paypal.com/ncp/payment/JMGYLUHQEXN4G" target="_blank" rel="noopener noreferrer">PayPal Direct</a>
+            </div>
+            <div class="bank-line">
+              <span data-i18n="support_bank_label">Techcombank (VietQR / Napas 247)</span>:
+              <code>NGUYEN HOANG PHU · 1907 6665 9990 14</code>
+              <button type="button" id="copy-bank-acct-btn" class="tool-btn tool-btn-sm" data-i18n="support_copy_acct">Copy Account</button>
+            </div>
+          </div>
+          <div class="support-qr">
+            <img src="donate-techcombank-qr.png" alt="Techcombank VietQR - NGUYEN HOANG PHU" width="116" height="116" loading="lazy">
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p data-i18n="footer_note">GPL-2.0-only · Copyright © 2026 Nguyen Hoang Phu · Zero tracking, zero telemetry on this page.</p>
+      <a href="https://github.com/phunguyen2009/RamRocket" target="_blank" rel="noopener noreferrer">github.com/phunguyen2009/RamRocket</a>
+    </div>
+  </footer>
+
+  <dialog id="preview-lightbox" class="lightbox">
+    <div class="lightbox-inner">
+      <button type="button" id="preview-lightbox-close" class="lightbox-close" aria-label="Close preview">×</button>
+      <img src="themes-preview.png" alt="Full resolution RamRocket starter skins preview">
+    </div>
+  </dialog>
+
+  <script defer src="theme-parser.js"></script>
+  <script defer src="skins-data.js"></script>
+  <script defer src="widget-preview.js"></script>
+  <script defer src="app.js"></script>
+</body>
+</html>
