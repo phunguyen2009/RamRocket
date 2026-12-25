@@ -15,8 +15,10 @@ namespace {
 constexpr UINT_PTR kTimerMetrics = 1;
 constexpr UINT_PTR kTimerToast = 2;
 constexpr UINT_PTR kTimerAnim = 3;
+constexpr UINT_PTR kTimerThemesDebounce = 4;
 
 constexpr UINT kTrayIconId = 1001;
+constexpr int kHotkeyCleanId = 1;
 
 constexpr UINT kCmdCleanNow = 2001;
 constexpr UINT kCmdToggleVisible = 2002;
@@ -28,6 +30,7 @@ constexpr UINT kCmdRestartAdmin = 2007;
 constexpr UINT kCmdReloadThemes = 2008;
 constexpr UINT kCmdOpenThemesFolder = 2009;
 constexpr UINT kCmdExit = 2010;
+constexpr UINT kCmdToggleHotkey = 2011;
 
 constexpr UINT kCmdOpacity100 = 2100;
 constexpr UINT kCmdOpacity90 = 2101;
@@ -40,8 +43,12 @@ constexpr UINT kCmdSizeInc = 2121;
 constexpr UINT kCmdSizePresetBase = 2130;
 constexpr int kSizePresets[] = {75, 85, 100, 115, 130, 150, 175, 200};
 
+constexpr UINT kCmdAutoOff = 2150;
+constexpr UINT kCmdAutoThresholdBase = 2151;
+constexpr int kAutoCleanThresholds[] = {75, 80, 85, 90, 95};
+
 constexpr UINT kCmdThemeBase = 2200;
-constexpr UINT kCmdThemeMax = 2263;
+constexpr UINT kCmdThemeMax = 2327;
 
 using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
 
@@ -97,6 +104,7 @@ WidgetWindow::WidgetWindow() {
 }
 
 WidgetWindow::~WidgetWindow() {
+    StopThemeWatcher();
     if (cleanThread_.joinable()) {
         cleanThread_.join();
     }
@@ -178,6 +186,8 @@ bool WidgetWindow::Create(HINSTANCE hInstance) {
     state_.snapshot = collector_.Sample(false);
     ClampPositionAndUpdateLayout();
     InitTrayIcon();
+    ApplyGlobalHotkey();
+    StartThemeWatcher();
     RenderNow();
 
     SetTimer(hwnd_, kTimerMetrics, 1000, nullptr);
@@ -318,8 +328,18 @@ LRESULT WidgetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             return 0;
 
+        case WM_HOTKEY:
+            if (static_cast<int>(wParam) == kHotkeyCleanId) {
+                TriggerClean();
+            }
+            return 0;
+
         case WM_APP_CLEAN_DONE:
             OnCleanFinished();
+            return 0;
+
+        case WM_APP_THEMES_CHANGED:
+            SetTimer(hwnd_, kTimerThemesDebounce, 200, nullptr);
             return 0;
 
         case WM_APP_BRING_TO_FRONT:
@@ -330,6 +350,12 @@ LRESULT WidgetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             KillTimer(hwnd_, kTimerMetrics);
             KillTimer(hwnd_, kTimerToast);
             KillTimer(hwnd_, kTimerAnim);
+            KillTimer(hwnd_, kTimerThemesDebounce);
+            if (hotkeyRegistered_) {
+                UnregisterHotKey(hwnd_, kHotkeyCleanId);
+                hotkeyRegistered_ = false;
+            }
+            StopThemeWatcher();
             if (cleanThread_.joinable()) {
                 cleanThread_.join();
             }
@@ -435,6 +461,12 @@ void WidgetWindow::OnTimer(UINT_PTR timerId) {
         } else {
             KillTimer(hwnd_, kTimerAnim);
         }
+    } else if (timerId == kTimerThemesDebounce) {
+        KillTimer(hwnd_, kTimerThemesDebounce);
+        ReloadThemes(true);
+        ClampPositionAndUpdateLayout();
+        UpdateTrayIcon(true);
+        RenderNow();
     }
 }
 
@@ -604,14 +636,10 @@ void WidgetWindow::OnMouseWheel(short delta, WPARAM keys) {
         wheelAccum_ = 0;
         return;
     }
-    if ((wheelAccum_ > 0 && delta < 0) || (wheelAccum_ < 0 && delta > 0)) {
-        wheelAccum_ = 0;
-    }
-    wheelAccum_ += static_cast<int>(delta);
-    const int steps = wheelAccum_ / WHEEL_DELTA;
-    if (steps != 0) {
-        wheelAccum_ -= steps * WHEEL_DELTA;
-        SetScalePct(config_.scalePct + steps * 5);
+    const WheelStepResult res = AccumulateWheelSteps(wheelAccum_, static_cast<int>(delta), WHEEL_DELTA);
+    wheelAccum_ = res.newAccum;
+    if (res.steps != 0) {
+        SetScalePct(config_.scalePct + res.steps * 5);
     }
 }
 
@@ -668,10 +696,30 @@ void WidgetWindow::OnContextMenu(POINT screenPt) {
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sizeMenu), L"Size");
     }
 
+    // Auto-clean threshold submenu
+    HMENU autoMenu = CreatePopupMenu();
+    if (autoMenu) {
+        AppendMenuW(autoMenu, MF_STRING | (!config_.autoCleanEnabled ? MF_CHECKED : 0), kCmdAutoOff, L"Off");
+        AppendMenuW(autoMenu, MF_SEPARATOR, 0, nullptr);
+        for (std::size_t i = 0; i < ARRAYSIZE(kAutoCleanThresholds); ++i) {
+            const int pct = kAutoCleanThresholds[i];
+            wchar_t itemText[32]{};
+            if (pct == 85) {
+                std::swprintf(itemText, 32, L"At %d%% RAM (Default)", pct);
+            } else {
+                std::swprintf(itemText, 32, L"At %d%% RAM", pct);
+            }
+            const UINT flags = MF_STRING | ((config_.autoCleanEnabled && config_.autoCleanThresholdPct == pct) ? MF_CHECKED : 0);
+            AppendMenuW(autoMenu, flags, kCmdAutoThresholdBase + static_cast<UINT>(i), itemText);
+        }
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(autoMenu), L"Auto-clean");
+    }
+
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING | (widgetVisible_ ? MF_CHECKED : 0), kCmdToggleVisible, L"Show Widget");
     AppendMenuW(menu, MF_STRING | (config_.alwaysOnTop ? MF_CHECKED : 0), kCmdToggleTopmost, L"Always on Top");
     AppendMenuW(menu, MF_STRING | (config_.lockPosition ? MF_CHECKED : 0), kCmdToggleLockPos, L"Lock Position");
+    AppendMenuW(menu, MF_STRING | (config_.hotkeyEnabled ? MF_CHECKED : 0), kCmdToggleHotkey, L"Global Hotkey (Ctrl+Alt+R)");
     AppendMenuW(menu, MF_STRING | (IsStartupEnabled() ? MF_CHECKED : 0), kCmdToggleStartup, L"Start with Windows");
     AppendMenuW(menu, MF_STRING, kCmdResetPosition, L"Reset Position");
 
@@ -704,7 +752,28 @@ void WidgetWindow::OnCommand(UINT cmdId) {
         return;
     }
 
+    if (cmdId == kCmdAutoOff) {
+        config_.autoCleanEnabled = false;
+        SaveConfig(config_);
+        RenderNow();
+        return;
+    }
+
+    if (cmdId >= kCmdAutoThresholdBase && cmdId < kCmdAutoThresholdBase + ARRAYSIZE(kAutoCleanThresholds)) {
+        config_.autoCleanThresholdPct = kAutoCleanThresholds[cmdId - kCmdAutoThresholdBase];
+        config_.autoCleanEnabled = true;
+        SaveConfig(config_);
+        RenderNow();
+        return;
+    }
+
     switch (cmdId) {
+        case kCmdToggleHotkey:
+            config_.hotkeyEnabled = !config_.hotkeyEnabled;
+            SaveConfig(config_);
+            ApplyGlobalHotkey();
+            break;
+
         case kCmdSizeInc:
             SetScalePct(config_.scalePct + 5);
             break;
@@ -846,6 +915,92 @@ void WidgetWindow::OnCleanFinished() {
         SetTimer(hwnd_, kTimerToast, 4500, nullptr);
     }
     RenderNow();
+}
+
+void WidgetWindow::ApplyGlobalHotkey() {
+    if (!hwnd_) return;
+    if (hotkeyRegistered_) {
+        UnregisterHotKey(hwnd_, kHotkeyCleanId);
+        hotkeyRegistered_ = false;
+    }
+    if (config_.hotkeyEnabled) {
+        hotkeyRegistered_ = (RegisterHotKey(hwnd_, kHotkeyCleanId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'R') != FALSE);
+    }
+}
+
+void WidgetWindow::StartThemeWatcher() {
+    if (!hwnd_ || themeWatchThread_.joinable()) return;
+    const std::wstring dirPath = GetThemesDirectoryPath();
+    if (dirPath.empty()) return;
+
+    themeWatchStopEvent_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!themeWatchStopEvent_) return;
+
+    HWND targetHwnd = hwnd_;
+    HANDLE stopEvent = themeWatchStopEvent_;
+    themeWatchThread_ = std::thread([dirPath, targetHwnd, stopEvent]() {
+        ScopedHandle hDir{CreateFileW(
+            dirPath.c_str(),
+            FILE_LIST_DIRECTORY,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
+            nullptr)};
+        if (!hDir.h || hDir.h == INVALID_HANDLE_VALUE) return;
+
+        ScopedHandle ioEvent{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+        if (!ioEvent.h) return;
+
+        alignas(DWORD) unsigned char buffer[4096]{};
+        HANDLE waitHandles[2] = {stopEvent, ioEvent.h};
+
+        for (;;) {
+            ResetEvent(ioEvent.h);
+            OVERLAPPED ov{};
+            ov.hEvent = ioEvent.h;
+            DWORD bytesReturned = 0;
+
+            const BOOL issued = ReadDirectoryChangesW(
+                hDir.h,
+                buffer,
+                sizeof(buffer),
+                FALSE,
+                FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE,
+                &bytesReturned,
+                &ov,
+                nullptr);
+            if (!issued) break;
+
+            const DWORD waited = WaitForMultipleObjects(2, waitHandles, FALSE, INFINITE);
+            if (waited == WAIT_OBJECT_0) {
+                CancelIoEx(hDir.h, &ov);
+                DWORD ignored = 0;
+                GetOverlappedResult(hDir.h, &ov, &ignored, TRUE);
+                break;
+            }
+            if (waited != WAIT_OBJECT_0 + 1) break;
+
+            DWORD transferred = 0;
+            if (!GetOverlappedResult(hDir.h, &ov, &transferred, FALSE)) break;
+            if (transferred > 0) {
+                PostMessageW(targetHwnd, WM_APP_THEMES_CHANGED, 0, 0);
+            }
+        }
+    });
+}
+
+void WidgetWindow::StopThemeWatcher() {
+    if (themeWatchStopEvent_) {
+        SetEvent(themeWatchStopEvent_);
+    }
+    if (themeWatchThread_.joinable()) {
+        themeWatchThread_.join();
+    }
+    if (themeWatchStopEvent_) {
+        CloseHandle(themeWatchStopEvent_);
+        themeWatchStopEvent_ = nullptr;
+    }
 }
 
 void WidgetWindow::InitTrayIcon() {

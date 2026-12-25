@@ -26,12 +26,53 @@ jobs:
       - name: Run unit tests
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: Validate themes/*.ini and manifest.json
+        shell: pwsh
+        run: |
+          $iniFiles = Get-ChildItem themes -Filter '*.ini' | Sort-Object Name
+          if ($iniFiles.Count -lt 1) { throw "No .ini themes found in themes/" }
+          $manifest = Get-Content themes/manifest.json -Raw | ConvertFrom-Json
+          $diskNames = @($iniFiles.Name | Sort-Object)
+          $manNames = @($manifest | Sort-Object)
+          if (($diskNames -join ',') -ne ($manNames -join ',')) {
+            throw "themes/manifest.json does not match themes/*.ini on disk"
+          }
+          $seenNames = @{}
+          foreach ($f in $iniFiles) {
+            $hasName = $false
+            foreach ($line in (Get-Content $f.FullName)) {
+              $t = $line.Trim()
+              if (-not $t -or $t.StartsWith('[') -or $t.StartsWith('#') -or $t.StartsWith(';')) { continue }
+              $parts = $t.Split('=', 2)
+              if ($parts.Count -ne 2) { continue }
+              $k = $parts[0].Trim().ToLowerInvariant()
+              $v = $parts[1].Trim()
+              if ($k -eq 'name' -and $v.Length -gt 0) {
+                if ($seenNames.ContainsKey($v)) { throw "Duplicate theme name '$v' in $($f.Name)" }
+                $seenNames[$v] = $true
+                $hasName = $true
+              }
+              if ($k -eq 'layout_style' -and @('capsule','compact','cards','bento') -notcontains $v.ToLowerInvariant()) {
+                throw "Invalid layout_style '$v' in $($f.Name)"
+              }
+              if ($k -eq 'clean_icon' -and @('spark','bolt','sweep','ring') -notcontains $v.ToLowerInvariant()) {
+                throw "Invalid clean_icon '$v' in $($f.Name)"
+              }
+              if ($v.StartsWith('#') -and $v -notmatch '^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$') {
+                throw "Invalid hex color '$v' for '$k' in $($f.Name)"
+              }
+            }
+            if (-not $hasName) { throw "Missing [Meta] name= in $($f.Name)" }
+          }
+          Write-Host "Validated $($iniFiles.Count) skins + themes/manifest.json"
+
       - name: Package portable artifact with starter skins
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path dist\themes -Force | Out-Null
           Copy-Item build\Release\RamRocket.exe dist\RamRocket.exe
-          Copy-Item themes\* dist\themes\ -Force
+          Copy-Item themes\*.ini dist\themes\ -Force
+          Copy-Item themes\README.md dist\themes\ -Force
           Copy-Item LICENSE dist\LICENSE
           Copy-Item README.md dist\README.md
           Compress-Archive -Path dist\* -DestinationPath RamRocket-x64.zip -Force

@@ -1,17 +1,31 @@
 # RamRocket Community Skins & Themes
 
 Every skin in RamRocket is a lightweight `.ini` file inside the `themes/` folder next to `RamRocket.exe`.
-Drop any `.ini` file in `themes/`, right-click the widget, and hit **Skins / Themes -> Reload Skins** to apply it live — no restart or rebuild needed.
+Drop or save any `.ini` file in `themes/` — RamRocket watches the folder automatically (`ReadDirectoryChangesW`) and reloads your skin live with zero restart (or right-click **Skins / Themes -> Reload Skins** anytime).
 
-## Included Starter Skins
+## Included Curated Skins (19)
 
 | File | Name | Layout | Icon | Style |
 |---|---|---|---|---|
-| `obsidian-glass.ini` | Obsidian Glass | `capsule` | `spark` | Deep translucent obsidian glass + indigo glow (default) |
+| `obsidian-glass.ini` | Obsidian Glass | `capsule` | `spark` | Deep translucent obsidian glass + indigo glow *(default)* |
+| `mica-daylight.ini` | Mica Daylight | `cards` | `ring` | Crisp Windows 11 frosted porcelain light cards |
+| `catppuccin-latte.ini` | Catppuccin Latte | `cards` | `spark` | Warm light paper Bento tiles + lavender accent |
+| `paper-ink.ini` | Paper Ink | `compact` | `sweep` | E-ink warm ivory strip + charcoal ink + vermilion |
+| `alabaster-sage.ini` | Alabaster Sage | `capsule` | `ring` | Soft alabaster glass + calm botanical sage |
+| `tokyo-night.ini` | Tokyo Night | `capsule` | `spark` | Deep Tokyo midnight glass + periwinkle accent |
 | `catppuccin-mocha.ini` | Catppuccin Mocha | `cards` | `spark` | Warm pastel Bento split tiles |
-| `taskbar-minimal.ini` | Taskbar Minimal | `compact` | `sweep` | Ultra-slim 34px strip for TaskbarX / centered taskbars |
 | `nord-frost.ini` | Nord Frost | `capsule` | `ring` | Nordic Polar Night translucent frost + cyan |
+| `gruvbox-warm.ini` | Gruvbox Warm | `cards` | `sweep` | Matte espresso charcoal + parchment + vintage ochre |
+| `kanagawa-wave.ini` | Kanagawa Wave | `cards` | `ring` | Hokusai sumi-ink tiles + parchment + carp gold |
+| `everforest-dark.ini` | Everforest Dark | `capsule` | `sweep` | Low-glare forest slate + olive bars |
+| `dracula-soft.ini` | Dracula Soft | `cards` | `bolt` | Tamed low-glare Dracula violet + mint |
+| `rose-pine.ini` | Rosé Pine | `capsule` | `spark` | Muted midnight plum + dusty rose-gold |
+| `espresso-brass.ini` | Espresso Brass | `capsule` | `sweep` | Roasted espresso glass + brushed brass |
+| `amber-crt.ini` | Amber CRT | `cards` | `bolt` | Vintage P3 phosphor amber terminal HUD |
 | `cyber-mono.ini` | Cyber Mono | `cards` | `bolt` | Sharp brutalist terminal HUD + emerald telemetry |
+| `oled-pure.ini` | OLED Pure | `compact` | `ring` | True `#000000` black monochrome OLED strip |
+| `graphite-strip.ini` | Graphite Strip | `compact` | `bolt` | Matte titanium strip + single industrial orange accent |
+| `taskbar-minimal.ini` | Taskbar Minimal | `compact` | `sweep` | Ultra-slim 34px strip for TaskbarX / centered taskbars |
 
 ---
 
@@ -55,6 +69,6 @@ Colors accept `#AARRGGBB` (alpha + RGB) or `#RRGGBB` (fully opaque).
 
 Want your skin featured in the official `themes/` pack?
 
-1. **Fork** the repository and add `themes/<your-skin-name>.ini`.
-2. **Test** it live in RamRocket across Collapsed, Toast, and Expanded drawer states (verify text contrast and legibility!).
-3. **Open a Pull Request** (or use the **Community Skin Submission** Issue template if you prefer not to use Git) with a screenshot of your skin on your desktop.
+1. **Fork** the repository, add `themes/<your-skin-name>.ini`, and register its filename in `themes/manifest.json`.
+2. **Test** it live in RamRocket across Collapsed, Toast, and Expanded drawer states (verify text contrast and legibility — keep `accent` bright enough for the dark checkbox checkmark).
+3. **Open a Pull Request** (or use the **Submit Skin** dialog at [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev) / the **Community Skin Submission** Issue template) with a screenshot of your skin on your desktop.

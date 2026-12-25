@@ -124,4 +124,22 @@ inline int ClampWindowYToWorkArea(
     return std::clamp(desiredY, workTop, maxY);
 }
 
+struct WheelStepResult {
+    int steps = 0;
+    int newAccum = 0;
+};
+
+inline WheelStepResult AccumulateWheelSteps(int accum, int delta, int wheelDelta = 120) {
+    if (delta == 0 || wheelDelta <= 0) {
+        return {0, 0};
+    }
+    if ((accum > 0 && delta < 0) || (accum < 0 && delta > 0)) {
+        accum = 0;
+    }
+    accum += delta;
+    const int steps = accum / wheelDelta;
+    accum -= steps * wheelDelta;
+    return {steps, accum};
+}
+
 } // namespace ramrocket

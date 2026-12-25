@@ -68,7 +68,10 @@ std::vector<ProcessRamEntry> QueryTopProcesses(std::size_t maxCount) {
             if (entry.displayName.empty()) {
                 entry.displayName = std::move(disp);
             }
-            entry.workingSetBytes += static_cast<std::uint64_t>(pmc.WorkingSetSize);
+            const std::uint64_t memBytes = (pmc.PrivateUsage > 0)
+                                               ? static_cast<std::uint64_t>(pmc.PrivateUsage)
+                                               : static_cast<std::uint64_t>(pmc.WorkingSetSize);
+            entry.workingSetBytes += memBytes;
             entry.instanceCount += 1;
         } while (Process32NextW(snap.h, &pe));
     }

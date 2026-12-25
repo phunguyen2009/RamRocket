@@ -61,6 +61,28 @@ bool AtomicWriteTextFile(const std::wstring& path, const std::string& content, D
     return true;
 }
 
+bool IsDirectoryWritable(const std::wstring& dirWithTrailingSlash) {
+    if (dirWithTrailingSlash.empty()) return false;
+    const std::wstring probe = dirWithTrailingSlash + L".ramrocket_write_probe.tmp";
+    HANDLE h = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr,
+                           CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    CloseHandle(h);
+    return true;
+}
+
+bool TryGetFileWriteTime(const std::wstring& path, ULONGLONG& outTime) {
+    WIN32_FILE_ATTRIBUTE_DATA fad{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad)) {
+        return false;
+    }
+    ULARGE_INTEGER ui{};
+    ui.LowPart = fad.ftLastWriteTime.dwLowDateTime;
+    ui.HighPart = fad.ftLastWriteTime.dwHighDateTime;
+    outTime = ui.QuadPart;
+    return true;
+}
+
 std::wstring StripQuotesAndSpaces(const std::wstring& s) {
     const auto start = s.find_first_not_of(L" \t\r\n\"");
     if (start == std::wstring::npos) return {};
@@ -213,6 +235,8 @@ AppConfig ParseConfigText(const std::string& content) {
             if (TryParseInt(val, parsedInt)) {
                 cfg.autoCleanThresholdPct = std::clamp(parsedInt, 50, 98);
             }
+        } else if (key == "hotkey_enabled") {
+            cfg.hotkeyEnabled = ParseBoolAscii(val, cfg.hotkeyEnabled);
         }
     }
 
@@ -238,18 +262,34 @@ std::string SerializeConfigText(const AppConfig& cfg) {
     out += std::string("flush_modified_list=") + (cfg.flushModifiedList ? "1\n" : "0\n");
     out += std::string("auto_clean_enabled=") + (cfg.autoCleanEnabled ? "1\n" : "0\n");
     out += "auto_clean_threshold_pct=" + std::to_string(std::clamp(cfg.autoCleanThresholdPct, 50, 98)) + "\n";
+    out += std::string("hotkey_enabled=") + (cfg.hotkeyEnabled ? "1\n" : "0\n");
     return out;
 }
 
+std::string ChoosePreferredConfigText(bool portableWritable, const std::string& portableText,
+                                      const std::string& appDataText, bool appDataNewer) {
+    if (portableText.empty()) return appDataText;
+    if (appDataText.empty()) return portableText;
+    if (!portableWritable || appDataNewer) return appDataText;
+    return portableText;
+}
+
 AppConfig LoadConfig() {
-    std::string content = ReadSmallFile(GetConfigFilePath(), 65536);
-    if (content.empty()) {
-        const std::wstring fallback = GetFallbackConfigFilePath();
-        if (!fallback.empty()) {
-            content = ReadSmallFile(fallback, 65536);
+    const std::wstring portablePath = GetConfigFilePath();
+    const std::wstring fallbackPath = GetFallbackConfigFilePath();
+    const std::string portableText = ReadSmallFile(portablePath, 65536);
+    const std::string appDataText = fallbackPath.empty() ? std::string{} : ReadSmallFile(fallbackPath, 65536);
+
+    bool portableWritable = true;
+    bool appDataNewer = false;
+    if (!portableText.empty() && !appDataText.empty()) {
+        portableWritable = IsDirectoryWritable(GetExecutableDir());
+        ULONGLONG tPortable = 0, tAppData = 0;
+        if (TryGetFileWriteTime(portablePath, tPortable) && TryGetFileWriteTime(fallbackPath, tAppData)) {
+            appDataNewer = tAppData > tPortable;
         }
     }
-    return ParseConfigText(content);
+    return ParseConfigText(ChoosePreferredConfigText(portableWritable, portableText, appDataText, appDataNewer));
 }
 
 bool SaveConfig(const AppConfig& cfg) {

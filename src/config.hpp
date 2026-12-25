@@ -36,6 +36,7 @@ struct AppConfig {
     bool flushModifiedList = false;
     bool autoCleanEnabled = false;
     int autoCleanThresholdPct = 85;
+    bool hotkeyEnabled = true;
 };
 
 std::string TrimAscii(const std::string& s);
@@ -51,6 +52,8 @@ std::wstring GetConfigFilePath();
 
 AppConfig ParseConfigText(const std::string& content);
 std::string SerializeConfigText(const AppConfig& cfg);
+std::string ChoosePreferredConfigText(bool portableWritable, const std::string& portableText,
+                                      const std::string& appDataText, bool appDataNewer);
 
 AppConfig LoadConfig();
 bool SaveConfig(const AppConfig& cfg);

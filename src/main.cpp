@@ -33,6 +33,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE /*hPrev*/, PWSTR lpCmdLine, i
 
     HANDLE hMutex = CreateMutexW(nullptr, TRUE, kSingleInstanceMutex);
     bool ownsMutex = false;
+    if (!hMutex && isElevatedRestart && GetLastError() == ERROR_ACCESS_DENIED) {
+        // Split-admin UAC: wait briefly for the previous user's mutex handle to close before retrying.
+        for (int attempt = 0; attempt < 25 && !hMutex; ++attempt) {
+            Sleep(200);
+            hMutex = CreateMutexW(nullptr, TRUE, kSingleInstanceMutex);
+        }
+    }
     if (hMutex) {
         if (GetLastError() != ERROR_ALREADY_EXISTS) {
             ownsMutex = true;

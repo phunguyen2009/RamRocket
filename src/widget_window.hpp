@@ -21,6 +21,7 @@ constexpr wchar_t kWidgetWindowClass[] = L"RamRocketWidgetWindowClass_v1";
 constexpr UINT WM_APP_TRAY_ICON = WM_APP + 1;
 constexpr UINT WM_APP_CLEAN_DONE = WM_APP + 2;
 constexpr UINT WM_APP_BRING_TO_FRONT = WM_APP + 3;
+constexpr UINT WM_APP_THEMES_CHANGED = WM_APP + 4;
 
 class WidgetWindow {
 public:
@@ -61,6 +62,10 @@ private:
     void TriggerClean();
     void OnCleanFinished();
 
+    void StartThemeWatcher();
+    void StopThemeWatcher();
+    void ApplyGlobalHotkey();
+
     void InitTrayIcon();
     void UpdateTrayIcon(bool forceIconRefresh = false);
     void RemoveTrayIcon();
@@ -96,6 +101,9 @@ private:
     bool cleaning_ = false;
     CleanReport pendingCleanReport_{};
     std::thread cleanThread_;
+    HANDLE themeWatchStopEvent_ = nullptr;
+    std::thread themeWatchThread_;
+    bool hotkeyRegistered_ = false;
     std::chrono::steady_clock::time_point lastAutoCleanTime_{};
     bool hasAutoCleanedOnce_ = false;
 

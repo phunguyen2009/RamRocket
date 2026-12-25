@@ -18,6 +18,8 @@
 
 Một tiện ích nổi siêu nhẹ viết thuần **C++20 / Win32 + GDI+** để theo dõi hệ thống (`RAM % | CPU % | DISK %`), **tùy biến giao diện & phóng to/thu nhỏ tự do**, cùng **công cụ dọn RAM Windows trung thực** — dành cho người thích tùy biến desktop và dân hệ thống cần một thanh HUD gọn đẹp, **không cài kernel driver** và hỗ trợ **skin `.ini` cộng đồng**.
 
+**[Trang tải & xem trước trực tiếp 19 skin → ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev)**
+
 ![RamRocket Themes Showcase](themes-preview.png)
 
 > **Vì sao RamRocket ra đời**
@@ -32,9 +34,9 @@ Một tiện ích nổi siêu nhẹ viết thuần **C++20 / Win32 + GDI+** đ�
 - **Sinh ra cho tùy biến desktop (Rainmeter / TaskbarX / Bento)**:
   - **3 bố cục gốc** chọn theo từng skin: `capsule` (thanh kính nổi kèm thanh tiến trình mảnh), `cards` (các ô Bento tách biệt), và `compact` (dải siêu mỏng 34px hợp với taskbar căn giữa).
   - **4 biểu tượng dọn RAM vector sắc nét**: `spark`, `bolt`, `sweep`, `ring`, đặt được ở bên `left` hoặc `right`.
-  - **Chỉnh kích thước tùy ý (`65%–200%`)**: giữ `Ctrl + lăn chuột` ngay trên widget để tăng/giảm mượt mỗi bước `5%`, bấm thanh `− / 100% / +` ngay trong ngăn mở rộng (bấm vào `%` để về `100%`), chọn mức sẵn trong menu chuột phải **Size**, hoặc nhập số chính xác ở khóa `scale_pct` trong `config.ini`.
-  - **Đổi skin & tải nóng tức thì**: chuyển nhanh (`‹ Theme ›`) trong ngăn mở rộng hoặc chuột phải **Skins / Themes -> Reload Skins** mà không cần mở lại app.
-  - **Đầy đủ tùy chỉnh desktop**: `Lock Position`, chỉnh độ mờ `Opacity` (50%–100%), tự hít mép màn hình, tự lật ngăn lên/xuống theo biên màn hình, và hỗ trợ Per-Monitor DPI Awareness V2.
+  - **Chỉnh kích thước tùy ý (`65%–200%`)**: click vào widget rồi giữ `Ctrl + lăn chuột` (hỗ trợ cả cuộn mịn touchpad, mỗi bước `5%`), bấm thanh `− / 100% / +` ngay trong ngăn mở rộng (bấm vào `%` để về `100%`), chọn mức sẵn trong menu chuột phải **Size**, hoặc nhập số chính xác ở khóa `scale_pct` trong `config.ini`.
+  - **Đổi skin & tự động tải nóng tức thì**: chuyển nhanh (`‹ Theme ›`) trong ngăn mở rộng, hoặc lưu/thả file `.ini` vào `themes/` — RamRocket tự theo dõi thư mục (`ReadDirectoryChangesW`) và nạp lại ngay không cần khởi động lại.
+  - **Đầy đủ tùy chỉnh hằng ngày**: `Lock Position`, chỉnh độ mờ `Opacity` (50%–100%), chọn ngưỡng `Auto-clean` (`75%–95%`), phím tắt toàn cục tùy chọn `Ctrl + Alt + R` dọn RAM nhanh, tự hít mép màn hình, tự lật ngăn theo biên màn hình và Per-Monitor DPI Awareness V2.
 - **Công cụ dọn RAM Windows trung thực (không kernel driver)**:
   - Cắt gọn working set của các tiến trình người dùng (`EmptyWorkingSet`) ngay ở chế độ thường.
   - Hỗ trợ tùy chọn chạy quyền Admin với NT memory list (`NtSetSystemInformation` `SystemMemoryListInformation`): `MemoryEmptyWorkingSets`, `MemoryPurgeStandbyList` và tùy chọn `MemoryFlushModifiedList`.
@@ -48,20 +50,18 @@ Một tiện ích nổi siêu nhẹ viết thuần **C++20 / Win32 + GDI+** đ�
 
 ## Skin đi kèm & Đóng góp cộng đồng
 
-RamRocket tích hợp sẵn 5 skin mẫu trong thư mục [`themes/`](../themes/):
+RamRocket tích hợp sẵn **19 skin tinh tuyển** trong thư mục [`themes/`](../themes/) (xem trước trực tiếp tại [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev)):
 
-| Skin | Bố cục | Phong cách |
-|---|---|---|
-| **Obsidian Glass** *(mặc định)* | `capsule` | Kính đen obsidian trong mờ + điểm nhấn tím indigo |
-| **Catppuccin Mocha** | `cards` | Ô Bento tông pastel ấm áp |
-| **Taskbar Minimal** | `compact` | Dải monospace siêu mảnh 34px cho taskbar căn giữa |
-| **Nord Frost** | `capsule` | Kính băng Bắc Âu + vòng tròn cyan |
-| **Cyber Mono** | `cards` | HUD terminal góc cạnh + màu xanh ngọc neon |
+| Nhóm | Danh sách skin |
+|---|---|
+| **Sáng & giấy (4)** | **Mica Daylight** (`cards`), **Catppuccin Latte** (`cards`), **Paper Ink** (`compact`), **Alabaster Sage** (`capsule`) |
+| **Kinh điển dev/ricer (7)** | **Obsidian Glass** *(mặc định)*, **Tokyo Night**, **Catppuccin Mocha**, **Nord Frost**, **Gruvbox Warm**, **Kanagawa Wave**, **Everforest Dark** |
+| **Tối giản & phần cứng (8)** | **Dracula Soft**, **Rosé Pine**, **Espresso Brass**, **Amber CRT**, **Cyber Mono**, **OLED Pure** (`compact`), **Graphite Strip** (`compact`), **Taskbar Minimal** (`compact`) |
 
 **Muốn chia sẻ skin của riêng bạn?**
 1. Xem hướng dẫn ngắn gọn trong [`themes/README.md`](../themes/README.md).
-2. Thả file `.ini` vào thư mục `themes/` và thử trực tiếp bằng **Reload Skins**.
-3. Mở **Pull Request** thêm `themes/<ten-skin>.ini`, hoặc gửi qua mẫu Issue **Community Skin Submission**!
+2. Thả hoặc chỉnh file `.ini` trong `themes/` — RamRocket tự động nạp nóng tức thì khi lưu.
+3. Xem trước và gửi nhanh bằng nút **Gửi skin** trên [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev), hoặc mở **Pull Request** thêm `themes/<ten-skin>.ini` và cập nhật `themes/manifest.json`.
 
 ---
 

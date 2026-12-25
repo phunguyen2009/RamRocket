@@ -49,6 +49,19 @@ void TestMetricsMath() {
     CHECK(FormatBytesHuman(2ULL * 1024 * 1024 * 1024) == L"2.00 GB");
     CHECK(FormatBytesCompact(512ULL * 1024 * 1024) == L"512 MB");
     CHECK(FormatBytesCompact(3ULL * 1024 * 1024 * 1024) == L"3.0 GB");
+
+    // Smooth-scroll touchpad fractional wheel accumulation
+    auto w1 = AccumulateWheelSteps(0, 40, 120);
+    CHECK(w1.steps == 0 && w1.newAccum == 40);
+    auto w2 = AccumulateWheelSteps(w1.newAccum, 40, 120);
+    CHECK(w2.steps == 0 && w2.newAccum == 80);
+    auto w3 = AccumulateWheelSteps(w2.newAccum, 60, 120);
+    CHECK(w3.steps == 1 && w3.newAccum == 20);
+    // Direction reversal discards residual opposite accumulation
+    auto w4 = AccumulateWheelSteps(w3.newAccum, -120, 120);
+    CHECK(w4.steps == -1 && w4.newAccum == 0);
+    auto w5 = AccumulateWheelSteps(50, 0, 120);
+    CHECK(w5.steps == 0 && w5.newAccum == 0);
 }
 
 void TestClampingAndMidScreenDrawer() {
@@ -97,7 +110,8 @@ void TestConfigParser() {
         "opacity_pct=15\n"
         "scale_pct=135\n"
         "auto_clean_enabled=True\n"
-        "auto_clean_threshold_pct=999\n";
+        "auto_clean_threshold_pct=999\n"
+        "hotkey_enabled=0\n";
     const AppConfig parsed = ParseConfigText(withBom);
     CHECK(parsed.hasSavedPosition);
     CHECK(parsed.pillX == 320);
@@ -109,6 +123,7 @@ void TestConfigParser() {
     CHECK(parsed.scalePct == 135);
     CHECK(parsed.autoCleanEnabled);
     CHECK(parsed.autoCleanThresholdPct == 98);
+    CHECK(!parsed.hotkeyEnabled);
 
     // Round-trip serialization
     const AppConfig roundTrip = ParseConfigText(SerializeConfigText(parsed));
@@ -122,6 +137,14 @@ void TestConfigParser() {
     CHECK(roundTrip.scalePct == parsed.scalePct);
     CHECK(roundTrip.autoCleanEnabled == parsed.autoCleanEnabled);
     CHECK(roundTrip.autoCleanThresholdPct == parsed.autoCleanThresholdPct);
+    CHECK(roundTrip.hotkeyEnabled == parsed.hotkeyEnabled);
+
+    // Read-only portable folder must prefer AppData config even when a stale portable file exists
+    CHECK(ChoosePreferredConfigText(false, "theme=old", "theme=new", false) == "theme=new");
+    CHECK(ChoosePreferredConfigText(true, "theme=old", "theme=new", true) == "theme=new");
+    CHECK(ChoosePreferredConfigText(true, "theme=portable", "theme=appdata", false) == "theme=portable");
+    CHECK(ChoosePreferredConfigText(true, "", "theme=appdata", false) == "theme=appdata");
+    CHECK(ChoosePreferredConfigText(false, "theme=portable", "", false) == "theme=portable");
 
     // Corrupted pill_x must not count as a valid saved position; out-of-range scale clamps to [65, 200]
     const AppConfig badPos = ParseConfigText("pill_x=garbage\npill_y=100\nopacity_pct=nope\nscale_pct=20\n");
@@ -163,6 +186,28 @@ void TestThemeParser() {
     CHECK(std::isfinite(t.cornerRadius) && t.cornerRadius == 12.0f);
     CHECK(std::isfinite(t.borderWidth) && t.borderWidth == 1.0f);
     CHECK(t.accent.r == 0x00 && t.accent.g == 0xFF && t.accent.b == 0x88);
+
+    // Validate all bundled themes/*.ini files on disk when running from repo tree
+    const std::wstring candidateDirs[] = {L"themes", L"..\\themes", L"..\\..\\themes"};
+    for (const auto& dir : candidateDirs) {
+        WIN32_FIND_DATAW fd{};
+        HANDLE hFind = FindFirstFileW((dir + L"\\*.ini").c_str(), &fd);
+        if (hFind == INVALID_HANDLE_VALUE) continue;
+        int parsedCount = 0;
+        do {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            const std::string raw = ReadSmallFile(dir + L"\\" + fd.cFileName, 131072);
+            CHECK(!raw.empty());
+            const Theme bt = ParseThemeText("bundled", raw);
+            CHECK(!bt.name.empty() && bt.name != L"bundled");
+            CHECK(std::isfinite(bt.cornerRadius) && bt.cornerRadius >= 0.0f && bt.cornerRadius <= 22.0f);
+            CHECK(std::isfinite(bt.borderWidth) && bt.borderWidth >= 0.0f && bt.borderWidth <= 3.0f);
+            ++parsedCount;
+        } while (FindNextFileW(hFind, &fd));
+        FindClose(hFind);
+        CHECK(parsedCount >= 19);
+        break;
+    }
 }
 
 void TestLayoutAndHitTesting() {
