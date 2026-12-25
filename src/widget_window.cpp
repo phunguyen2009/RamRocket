@@ -18,6 +18,7 @@ constexpr UINT_PTR kTimerAnim = 3;
 constexpr UINT_PTR kTimerThemesDebounce = 4;
 
 constexpr UINT kTrayIconId = 1001;
+constexpr UINT kAppIconResId = 101;
 constexpr int kHotkeyCleanId = 1;
 
 constexpr UINT kCmdCleanNow = 2001;
@@ -211,6 +212,12 @@ bool WidgetWindow::Create(HINSTANCE hInstance) {
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = &WidgetWindow::StaticWndProc;
     wc.hInstance = hInstance_;
+    wc.hIcon = static_cast<HICON>(LoadImageW(
+        hInstance_, MAKEINTRESOURCEW(kAppIconResId), IMAGE_ICON,
+        GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR | LR_SHARED));
+    wc.hIconSm = static_cast<HICON>(LoadImageW(
+        hInstance_, MAKEINTRESOURCEW(kAppIconResId), IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR | LR_SHARED));
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.lpszClassName = kWidgetWindowClass;
     RegisterClassExW(&wc);
@@ -1130,7 +1137,10 @@ void WidgetWindow::InitTrayIcon() {
     lastTrayRam_ = state_.snapshot.ramPercent;
     lastTrayCpu_ = state_.snapshot.cpuPercent;
     lastTrayDisk_ = state_.snapshot.diskPercent;
-    nid.hIcon = trayIcon_ ? trayIcon_ : LoadIconW(nullptr, IDI_APPLICATION);
+    HICON fallbackIcon = static_cast<HICON>(LoadImageW(
+        hInstance_, MAKEINTRESOURCEW(kAppIconResId), IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR | LR_SHARED));
+    nid.hIcon = trayIcon_ ? trayIcon_ : (fallbackIcon ? fallbackIcon : LoadIconW(nullptr, IDI_APPLICATION));
     std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"RamRocket - RAM %d%% | CPU %d%% | Disk %d%%",
                   state_.snapshot.ramPercent, state_.snapshot.cpuPercent, state_.snapshot.diskPercent);
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(RamRocket VERSION 1.4.0 LANGUAGES CXX)
+project(RamRocket VERSION 1.4.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,6 +51,10 @@ function(ramrocket_configure_target target_name is_gui)
         endif()
     endif()
 endfunction()
+
+set_source_files_properties(resources/app.rc PROPERTIES
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/ramrocket.ico;${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest"
+)
 
 add_executable(RamRocket WIN32
     src/main.cpp
