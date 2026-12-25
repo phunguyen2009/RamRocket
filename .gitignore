@@ -22,6 +22,9 @@ Makefile
 # Portable runtime configuration
 config.ini
 
+# Private standalone download site (deployed directly on Cloudflare KV)
+website/
+
 # IDE & editor files
 .vs/
 .vscode/
