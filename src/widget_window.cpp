@@ -184,6 +184,7 @@ bool WidgetWindow::Create(HINSTANCE hInstance) {
     UpdateDpi();
     ComputeDefaultPositionIfNeeded();
     state_.snapshot = collector_.Sample(false);
+    PushHistorySample(state_.snapshot);
     ClampPositionAndUpdateLayout();
     InitTrayIcon();
     ApplyGlobalHotkey();
@@ -432,6 +433,7 @@ void WidgetWindow::OnTimer(UINT_PTR timerId) {
     if (timerId == kTimerMetrics) {
         const bool needTopProcs = (panelMode_ == PanelMode::Expanded) && widgetVisible_;
         state_.snapshot = collector_.Sample(needTopProcs);
+        PushHistorySample(state_.snapshot);
         UpdateTrayIcon(false);
         RenderNow();
 
@@ -907,6 +909,7 @@ void WidgetWindow::OnCleanFinished() {
     state_.lastClean = pendingCleanReport_;
 
     state_.snapshot = collector_.Sample(panelMode_ == PanelMode::Expanded);
+    PushHistorySample(state_.snapshot);
     UpdateTrayIcon(false);
 
     if (widgetVisible_ && panelMode_ != PanelMode::Expanded) {
@@ -1000,6 +1003,27 @@ void WidgetWindow::StopThemeWatcher() {
     if (themeWatchStopEvent_) {
         CloseHandle(themeWatchStopEvent_);
         themeWatchStopEvent_ = nullptr;
+    }
+}
+
+void WidgetWindow::PushHistorySample(const SystemSnapshot& snap) {
+    const auto ram = static_cast<std::uint8_t>(std::clamp(snap.ramPercent, 0, 100));
+    const auto cpu = static_cast<std::uint8_t>(std::clamp(snap.cpuPercent, 0, 100));
+    const auto disk = static_cast<std::uint8_t>(std::clamp(snap.diskPercent, 0, 100));
+    if (state_.historyCount < RenderState::kHistoryLen) {
+        state_.ramHistory[state_.historyCount] = ram;
+        state_.cpuHistory[state_.historyCount] = cpu;
+        state_.diskHistory[state_.historyCount] = disk;
+        ++state_.historyCount;
+    } else {
+        for (std::size_t i = 1; i < RenderState::kHistoryLen; ++i) {
+            state_.ramHistory[i - 1] = state_.ramHistory[i];
+            state_.cpuHistory[i - 1] = state_.cpuHistory[i];
+            state_.diskHistory[i - 1] = state_.diskHistory[i];
+        }
+        state_.ramHistory[RenderState::kHistoryLen - 1] = ram;
+        state_.cpuHistory[RenderState::kHistoryLen - 1] = cpu;
+        state_.diskHistory[RenderState::kHistoryLen - 1] = disk;
     }
 }
 

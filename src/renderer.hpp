@@ -11,6 +11,7 @@
 
 #include <windows.h>
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -55,6 +56,8 @@ struct WidgetLayout {
     RectI pillRect{};
     RectI cleanRect{};
     RectI chevronRect{};
+    int visibleMetricCount = 3;
+    int metricIndices[3] = {0, 1, 2};
     RectI metricRects[3]{};
 
     RectI panelRect{};
@@ -85,10 +88,16 @@ struct WidgetLayout {
 };
 
 struct RenderState {
+    static constexpr std::size_t kHistoryLen = 24;
+
     SystemSnapshot snapshot{};
     AppConfig config{};
     Theme theme{};
     CleanReport lastClean{};
+    std::array<std::uint8_t, kHistoryLen> ramHistory{};
+    std::array<std::uint8_t, kHistoryLen> cpuHistory{};
+    std::array<std::uint8_t, kHistoryLen> diskHistory{};
+    std::size_t historyCount = 0;
     bool isElevated = false;
     bool isCleaning = false;
     int animFrame = 0;

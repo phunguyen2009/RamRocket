@@ -246,9 +246,79 @@ void DrawCleanGlyph(Gdiplus::Graphics& g, const RectI& r, const Theme& theme,
             g.FillEllipse(&brush, -coreR, -coreR, coreR * 2.0f, coreR * 2.0f);
             break;
         }
+        case CleanIconStyle::Pulse: {
+            Gdiplus::Pen pulsePen(col, (std::max)(1.5f, 1.8f * scale));
+            pulsePen.SetStartCap(Gdiplus::LineCapRound);
+            pulsePen.SetEndCap(Gdiplus::LineCapRound);
+            pulsePen.SetLineJoin(Gdiplus::LineJoinRound);
+            Gdiplus::PointF pts[] = {
+                {-9.0f * u,  0.5f * u},
+                {-4.8f * u,  0.5f * u},
+                {-2.6f * u, -6.4f * u},
+                { 1.2f * u,  6.2f * u},
+                { 4.0f * u, -1.6f * u},
+                { 6.0f * u,  0.5f * u},
+                { 9.0f * u,  0.5f * u}
+            };
+            g.DrawLines(&pulsePen, pts, 7);
+            break;
+        }
+        case CleanIconStyle::Hex: {
+            const float r = 8.4f * u;
+            const float dx = r * 0.866f;
+            const float dy = r * 0.5f;
+            Gdiplus::PointF pts[] = {
+                { 0.0f, -r},
+                {   dx, -dy},
+                {   dx,  dy},
+                { 0.0f,  r},
+                {  -dx,  dy},
+                {  -dx, -dy}
+            };
+            Gdiplus::Pen hexPen(col, (std::max)(1.5f, 1.8f * scale));
+            hexPen.SetLineJoin(Gdiplus::LineJoinRound);
+            g.DrawPolygon(&hexPen, pts, 6);
+            const float coreR = 2.5f * u;
+            g.FillEllipse(&brush, -coreR, -coreR, coreR * 2.0f, coreR * 2.0f);
+            break;
+        }
     }
 
     g.Restore(saved);
+}
+
+void DrawMiniSparkline(Gdiplus::Graphics& g, float x, float y, float w, float h,
+                       const std::array<std::uint8_t, RenderState::kHistoryLen>& hist,
+                       std::size_t count, int currentPct, ColorArgb strokeCol, ColorArgb trackCol,
+                       float scale, float alphaScale) {
+    Gdiplus::Pen basePen(ToGpColor(trackCol, alphaScale), 1.0f);
+    g.DrawLine(&basePen, x, y + h, x + w, y + h);
+
+    const std::size_t n = (count >= 2) ? (std::min)(count, RenderState::kHistoryLen) : 2;
+    Gdiplus::PointF pts[RenderState::kHistoryLen];
+    for (std::size_t i = 0; i < n; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(n - 1);
+        const int val = (count >= 2) ? static_cast<int>(hist[i]) : currentPct;
+        const float norm = static_cast<float>(std::clamp(val, 0, 100)) / 100.0f;
+        pts[i].X = x + t * w;
+        pts[i].Y = y + h - (std::max)(0.08f, norm) * (h - 1.0f);
+    }
+
+    Gdiplus::GraphicsPath areaPath;
+    areaPath.AddLine(pts[0].X, y + h, pts[0].X, pts[0].Y);
+    areaPath.AddLines(pts, static_cast<INT>(n));
+    areaPath.AddLine(pts[n - 1].X, pts[n - 1].Y, pts[n - 1].X, y + h);
+    areaPath.CloseFigure();
+    Gdiplus::LinearGradientBrush areaBrush(
+        Gdiplus::PointF(x, y), Gdiplus::PointF(x, y + h),
+        WithAlpha(strokeCol, 84, alphaScale), WithAlpha(strokeCol, 8, alphaScale));
+    g.FillPath(&areaBrush, &areaPath);
+
+    Gdiplus::Pen linePen(ToGpColor(strokeCol, alphaScale), (std::max)(1.2f, 1.35f * scale));
+    linePen.SetStartCap(Gdiplus::LineCapRound);
+    linePen.SetEndCap(Gdiplus::LineCapRound);
+    linePen.SetLineJoin(Gdiplus::LineJoinRound);
+    g.DrawLines(&linePen, pts, static_cast<INT>(n));
 }
 
 void DrawMicroProgressBar(Gdiplus::Graphics& g, float x, float y, float w, float h,
@@ -494,13 +564,18 @@ void DrawPillShapes(Gdiplus::Graphics& g, const WidgetLayout& l, const RenderSta
 
     Gdiplus::GraphicsPath outerPath;
     AddRoundedRectPath(outerPath, bx, by, bw - 1.0f, bh - 1.0f, rad);
+    const Gdiplus::PointF gradEnd = t.horizontalGradient
+                                        ? Gdiplus::PointF(bx + bw, by)
+                                        : Gdiplus::PointF(bx, by + bh);
     Gdiplus::LinearGradientBrush bgBrush(
-        Gdiplus::PointF(bx, by), Gdiplus::PointF(bx, by + bh),
+        Gdiplus::PointF(bx, by), gradEnd,
         ToGpColor(t.bgTop, alphaScale), ToGpColor(t.bgBottom, alphaScale));
     g.FillPath(&bgBrush, &outerPath);
 
-    if (rad >= 2.0f) {
-        Gdiplus::Pen hiPen(Gdiplus::Color(static_cast<BYTE>(28.0f * alphaScale), 255, 255, 255), 1.0f);
+    if (rad >= 2.0f && t.glassSheenPct > 0) {
+        const BYTE sheenA = static_cast<BYTE>(std::clamp(
+            static_cast<int>(std::lround(2.55f * static_cast<float>(t.glassSheenPct) * alphaScale)), 0, 255));
+        Gdiplus::Pen hiPen(Gdiplus::Color(sheenA, 255, 255, 255), 1.0f);
         g.SetSmoothingMode(Gdiplus::SmoothingModeNone);
         g.DrawLine(&hiPen, static_cast<int>(bx + rad * 0.7f), static_cast<int>(by + 1.0f),
                    static_cast<int>(bx + bw - rad * 0.7f), static_cast<int>(by + 1.0f));
@@ -581,15 +656,21 @@ void DrawPillShapes(Gdiplus::Graphics& g, const WidgetLayout& l, const RenderSta
         g.DrawLines(&chevPen, pts, 3);
     }
 
-    // Metric tiles, pixel-crisp vertical dividers & micro progress bars
+    // Metric tiles, pixel-crisp vertical dividers & micro progress bars / live sparklines
     const int values[3] = {
         st.snapshot.ramPercent,
         st.snapshot.cpuPercent,
         st.snapshot.diskPercent
     };
+    const std::array<std::uint8_t, RenderState::kHistoryLen>* histories[3] = {
+        &st.ramHistory,
+        &st.cpuHistory,
+        &st.diskHistory
+    };
     Gdiplus::Pen divPen(ToGpColor(t.dividerColor, alphaScale), 1.0f);
 
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < l.visibleMetricCount; ++i) {
+        const int mIdx = l.metricIndices[i];
         const RectI& mr = l.metricRects[i];
         if (t.layout == LayoutStyle::Cards) {
             Gdiplus::GraphicsPath tp;
@@ -598,7 +679,7 @@ void DrawPillShapes(Gdiplus::Graphics& g, const WidgetLayout& l, const RenderSta
                                static_cast<float>(mr.w), static_cast<float>(mr.h), tRad);
             Gdiplus::SolidBrush tb(ToGpColor(t.tileBg, alphaScale));
             g.FillPath(&tb, &tp);
-        } else if (t.showDividers && i < 2) {
+        } else if (t.showDividers && i + 1 < l.visibleMetricCount) {
             const int dx = mr.x + mr.w + S(2.0f, sc);
             const int padY = (t.layout == LayoutStyle::Compact) ? S(5.0f, sc) : S(6.0f, sc);
             g.SetSmoothingMode(Gdiplus::SmoothingModeNone);
@@ -606,13 +687,23 @@ void DrawPillShapes(Gdiplus::Graphics& g, const WidgetLayout& l, const RenderSta
             g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         }
 
-        if (t.layout != LayoutStyle::Compact && t.showProgressBars) {
-            const float barInset = (t.layout == LayoutStyle::Cards) ? 7.0f * sc : 9.0f * sc;
-            const float barH = (std::max)(2.0f, std::round(3.0f * sc));
-            const float barY = static_cast<float>(mr.y + mr.h) - barH - 3.0f * sc;
-            DrawMicroProgressBar(g, static_cast<float>(mr.x) + barInset, barY,
-                                 static_cast<float>(mr.w) - barInset * 2.0f, barH,
-                                 values[i], MetricLevelColor(values[i], t, i == 0), t.barTrack, alphaScale);
+        if (t.layout != LayoutStyle::Compact) {
+            const float inset = (t.layout == LayoutStyle::Cards) ? 6.0f * sc : 8.0f * sc;
+            if (t.metricStyle == MetricStyle::Sparkline) {
+                const float spH = (std::max)(6.0f, std::round(11.0f * sc));
+                const float spY = static_cast<float>(mr.y + mr.h) - spH - 2.0f * sc;
+                DrawMiniSparkline(g, static_cast<float>(mr.x) + inset, spY,
+                                  static_cast<float>(mr.w) - inset * 2.0f, spH,
+                                  *histories[mIdx], st.historyCount, values[mIdx],
+                                  MetricLevelColor(values[mIdx], t, mIdx == 0), t.barTrack, sc, alphaScale);
+            } else if (t.metricStyle == MetricStyle::Bars && t.showProgressBars) {
+                const float barInset = (t.layout == LayoutStyle::Cards) ? 7.0f * sc : 9.0f * sc;
+                const float barH = (std::max)(2.0f, std::round(3.0f * sc));
+                const float barY = static_cast<float>(mr.y + mr.h) - barH - 3.0f * sc;
+                DrawMicroProgressBar(g, static_cast<float>(mr.x) + barInset, barY,
+                                     static_cast<float>(mr.w) - barInset * 2.0f, barH,
+                                     values[mIdx], MetricLevelColor(values[mIdx], t, mIdx == 0), t.barTrack, alphaScale);
+            }
         }
     }
 }
@@ -774,10 +865,11 @@ void DrawExpandedTexts(const ClearTypeTarget& ct, const WidgetLayout& l, const R
 void DrawPillTexts(const ClearTypeTarget& ct, const WidgetLayout& l, const RenderState& st, const FontHandles& f) {
     const float sc = l.scale;
     const Theme& t = st.theme;
+    const std::wstring diskCompact = (t.diskLabel == L"DISK") ? L"DSK" : t.diskLabel;
     const wchar_t* labels[3] = {
-        L"RAM",
-        L"CPU",
-        (t.layout == LayoutStyle::Compact) ? L"DSK" : L"DISK"
+        t.ramLabel.c_str(),
+        t.cpuLabel.c_str(),
+        (t.layout == LayoutStyle::Compact) ? diskCompact.c_str() : t.diskLabel.c_str()
     };
     const int values[3] = {
         st.snapshot.ramPercent,
@@ -785,24 +877,28 @@ void DrawPillTexts(const ClearTypeTarget& ct, const WidgetLayout& l, const Rende
         st.snapshot.diskPercent
     };
 
-    for (int i = 0; i < 3; ++i) {
+    const bool hasBottomViz = (t.metricStyle == MetricStyle::Sparkline) ||
+                              (t.metricStyle == MetricStyle::Bars && t.showProgressBars);
+    for (int i = 0; i < l.visibleMetricCount; ++i) {
+        const int mIdx = l.metricIndices[i];
         const RectI& mr = l.metricRects[i];
         wchar_t valBuf[16]{};
-        std::swprintf(valBuf, 16, L"%d%%", values[i]);
-        const ColorArgb valCol = ValueTextColor(values[i], t, i == 0);
+        std::swprintf(valBuf, 16, L"%d%%", values[mIdx]);
+        const ColorArgb valCol = ValueTextColor(values[mIdx], t, mIdx == 0);
 
         if (t.layout == LayoutStyle::Compact) {
             const int lblW = mr.w * 46 / 100;
-            ct.Draw(f.tiny, t.labelColor, labels[i],
+            ct.Draw(f.tiny, t.labelColor, labels[mIdx],
                     {mr.x + S(2.0f, sc), mr.y, lblW, mr.h}, DT_LEFT | DT_VCENTER);
             ct.Draw(f.compactVal, valCol, valBuf,
                     {mr.x + lblW - S(2.0f, sc), mr.y, mr.w - lblW, mr.h}, DT_RIGHT | DT_VCENTER);
         } else {
-            const int lblY = mr.y + (t.showProgressBars ? S(2.0f, sc) : S(4.0f, sc));
-            const int lblH = S(12.0f, sc);
-            const int valY = mr.y + (t.showProgressBars ? S(13.0f, sc) : S(16.0f, sc));
-            const int valH = S(19.0f, sc);
-            ct.Draw(f.label, t.labelColor, labels[i],
+            const bool isSpark = (t.metricStyle == MetricStyle::Sparkline);
+            const int lblY = mr.y + (isSpark ? S(1.0f, sc) : (hasBottomViz ? S(2.0f, sc) : S(4.0f, sc)));
+            const int lblH = S(11.0f, sc);
+            const int valY = mr.y + (isSpark ? S(10.0f, sc) : (hasBottomViz ? S(13.0f, sc) : S(16.0f, sc)));
+            const int valH = S(17.0f, sc);
+            ct.Draw(f.label, t.labelColor, labels[mIdx],
                     {mr.x, lblY, mr.w, lblH}, DT_CENTER | DT_VCENTER);
             ct.Draw(f.val, valCol, valBuf,
                     {mr.x, valY, mr.w, valH}, DT_CENTER | DT_VCENTER);
@@ -828,7 +924,18 @@ WidgetLayout ComputeWidgetLayout(float dpiScale, PanelMode mode, bool openBelow,
     l.mode = mode;
     l.openBelow = openBelow;
 
-    constexpr float kLogicalW = 284.0f;
+    l.visibleMetricCount = 0;
+    if (theme.showRam) l.metricIndices[l.visibleMetricCount++] = 0;
+    if (theme.showCpu) l.metricIndices[l.visibleMetricCount++] = 1;
+    if (theme.showDisk) l.metricIndices[l.visibleMetricCount++] = 2;
+    if (l.visibleMetricCount == 0) {
+        l.metricIndices[0] = 0;
+        l.visibleMetricCount = 1;
+    }
+
+    const float kPillLogicalW = (l.visibleMetricCount == 1) ? 164.0f
+                                : ((l.visibleMetricCount == 2) ? 224.0f : 284.0f);
+    constexpr float kPanelLogicalW = 284.0f;
     const float kPillH = (theme.layout == LayoutStyle::Compact)
                              ? 34.0f
                              : ((theme.layout == LayoutStyle::Cards) ? 52.0f : 50.0f);
@@ -837,7 +944,8 @@ WidgetLayout ComputeWidgetLayout(float dpiScale, PanelMode mode, bool openBelow,
     constexpr float kExpandedH = 358.0f;
 
     const int pad = S(2.0f, dpiScale);
-    const int contentW = S(kLogicalW, dpiScale);
+    const int pillW = S(kPillLogicalW, dpiScale);
+    const int panelW = S(kPanelLogicalW, dpiScale);
     const int pillH = S(kPillH, dpiScale);
     const int gap = S(kGap, dpiScale);
 
@@ -845,20 +953,21 @@ WidgetLayout ComputeWidgetLayout(float dpiScale, PanelMode mode, bool openBelow,
     if (mode == PanelMode::Toast) panelH = S(kToastH, dpiScale);
     else if (mode == PanelMode::Expanded) panelH = S(kExpandedH, dpiScale);
 
+    const int contentW = (panelH > 0) ? (std::max)(pillW, panelW) : pillW;
     l.winW = contentW + pad * 2;
     l.winH = pillH + pad * 2 + (panelH > 0 ? (panelH + gap) : 0);
 
     if (panelH > 0 && !openBelow) {
-        l.panelRect = {pad, pad, contentW, panelH};
+        l.panelRect = {pad, pad, panelW, panelH};
         l.pillOffsetY = pad + panelH + gap;
     } else {
         l.pillOffsetY = pad;
         if (panelH > 0) {
-            l.panelRect = {pad, pad + pillH + gap, contentW, panelH};
+            l.panelRect = {pad, pad + pillH + gap, panelW, panelH};
         }
     }
 
-    l.pillRect = {pad, l.pillOffsetY, contentW, pillH};
+    l.pillRect = {pad, l.pillOffsetY, pillW, pillH};
 
     const int innerPad = S(6.0f, dpiScale);
     const int elemGap = S(4.0f, dpiScale);
@@ -869,7 +978,7 @@ WidgetLayout ComputeWidgetLayout(float dpiScale, PanelMode mode, bool openBelow,
     const int chevW = (theme.layout == LayoutStyle::Compact) ? S(22.0f, dpiScale) : S(24.0f, dpiScale);
 
     const int leftEdge = l.pillRect.x + innerPad;
-    const int rightEdge = l.pillRect.x + contentW - innerPad;
+    const int rightEdge = l.pillRect.x + pillW - innerPad;
 
     l.chevronRect = {rightEdge - chevW, innerY, chevW, innerH};
 
@@ -884,11 +993,12 @@ WidgetLayout ComputeWidgetLayout(float dpiScale, PanelMode mode, bool openBelow,
         metricsStartX = l.cleanRect.x + l.cleanRect.w + elemGap;
     }
 
-    const int availMetricsW = (std::max)(30, metricsEndX - metricsStartX - elemGap * 2);
-    const int mW = availMetricsW / 3;
-    for (int i = 0; i < 3; ++i) {
+    const int count = l.visibleMetricCount;
+    const int availMetricsW = (std::max)(30, metricsEndX - metricsStartX - elemGap * (count - 1));
+    const int mW = availMetricsW / count;
+    for (int i = 0; i < count; ++i) {
         const int x = metricsStartX + i * (mW + elemGap);
-        const int w = (i == 2) ? (metricsEndX - x) : mW;
+        const int w = (i + 1 == count) ? (metricsEndX - x) : mW;
         l.metricRects[i] = {x, innerY, w, innerH};
     }
 

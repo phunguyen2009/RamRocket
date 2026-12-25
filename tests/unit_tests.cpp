@@ -187,6 +187,41 @@ void TestThemeParser() {
     CHECK(std::isfinite(t.borderWidth) && t.borderWidth == 1.0f);
     CHECK(t.accent.r == 0x00 && t.accent.g == 0xFF && t.accent.b == 0x88);
 
+    // Skin Engine v2 keys: sparkline, pulse/hex glyphs, horizontal gradient, glass sheen, metric filtering & labels
+    const std::string v2Ini =
+        "[Meta]\nname=Engine V2\n"
+        "[Layout]\n"
+        "layout_style=capsule\n"
+        "metric_style=sparkline\n"
+        "clean_icon=pulse\n"
+        "gradient_angle=horizontal\n"
+        "glass_sheen=25\n"
+        "show_ram=1\n"
+        "show_cpu=0\n"
+        "show_disk=0\n"
+        "ram_label=MEMORYTOOLONG\n";
+    const Theme v2 = ParseThemeText("v2", v2Ini);
+    CHECK(v2.metricStyle == MetricStyle::Sparkline);
+    CHECK(v2.cleanIcon == CleanIconStyle::Pulse);
+    CHECK(v2.horizontalGradient);
+    CHECK(v2.glassSheenPct == 25);
+    CHECK(v2.showRam && !v2.showCpu && !v2.showDisk);
+    CHECK(v2.ramLabel == L"MEMORY");
+
+    // Safety guard: disabling all 3 metrics forces showRam=true
+    const Theme allOff = ParseThemeText("off", "[Layout]\nshow_ram=0\nshow_cpu=0\nshow_disk=0\nclean_icon=hex\n");
+    CHECK(allOff.showRam && !allOff.showCpu && !allOff.showDisk);
+    CHECK(allOff.cleanIcon == CleanIconStyle::Hex);
+
+    // 1-metric pill shrinks width to ~164px while expanded drawer stays full 284px
+    const WidgetLayout miniCollapsed = ComputeWidgetLayout(1.0f, PanelMode::Collapsed, false, v2);
+    CHECK(miniCollapsed.visibleMetricCount == 1);
+    CHECK(miniCollapsed.pillRect.w == 164);
+    const WidgetLayout miniExpanded = ComputeWidgetLayout(1.0f, PanelMode::Expanded, false, v2);
+    CHECK(miniExpanded.pillRect.w == 164);
+    CHECK(miniExpanded.panelRect.w == 284);
+    CHECK(miniExpanded.winW >= miniExpanded.panelRect.w);
+
     // Validate all bundled themes/*.ini files on disk when running from repo tree
     const std::wstring candidateDirs[] = {L"themes", L"..\\themes", L"..\\..\\themes"};
     for (const auto& dir : candidateDirs) {
@@ -205,7 +240,7 @@ void TestThemeParser() {
             ++parsedCount;
         } while (FindNextFileW(hFind, &fd));
         FindClose(hFind);
-        CHECK(parsedCount >= 19);
+        CHECK(parsedCount >= 21);
         break;
     }
 }

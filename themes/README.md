@@ -3,11 +3,13 @@
 Every skin in RamRocket is a lightweight `.ini` file inside the `themes/` folder next to `RamRocket.exe`.
 Drop or save any `.ini` file in `themes/` — RamRocket watches the folder automatically (`ReadDirectoryChangesW`) and reloads your skin live with zero restart (or right-click **Skins / Themes -> Reload Skins** anytime).
 
-## Included Curated Skins (19)
+## Included Curated Skins (21)
 
 | File | Name | Layout | Icon | Style |
 |---|---|---|---|---|
 | `obsidian-glass.ini` | Obsidian Glass | `capsule` | `spark` | Deep translucent obsidian glass + indigo glow *(default)* |
+| `telemetry-pulse.ini` | Telemetry Pulse | `cards` | `pulse` | Live sparkline cards + horizontal slate gradient + ECG pulse glyph |
+| `ram-only-mini.ini` | RAM Only Mini | `capsule` | `hex` | Ultra-compact single-metric `MEM` sparkline pill + industrial hex glyph |
 | `mica-daylight.ini` | Mica Daylight | `cards` | `ring` | Crisp Windows 11 frosted porcelain light cards |
 | `catppuccin-latte.ini` | Catppuccin Latte | `cards` | `spark` | Warm light paper Bento tiles + lavender accent |
 | `paper-ink.ini` | Paper Ink | `compact` | `sweep` | E-ink warm ivory strip + charcoal ink + vermilion |
@@ -40,13 +42,18 @@ Copy any existing `.ini` file (for example `obsidian-glass.ini`), rename it to `
 
 ### `[Layout]`
 - `layout_style` — `capsule` | `compact` | `cards`
-  - `capsule`: Rounded floating bar with micro progress bars under each metric.
+  - `capsule`: Rounded floating bar with micro progress bars or live sparklines under each metric.
   - `compact`: Ultra-slim single-line bar (`RAM 41% | CPU 12% | DSK 4%`) designed for taskbar setups.
   - `cards`: Bento-style translucent split tiles.
-- `clean_icon` — `spark` | `bolt` | `sweep` | `ring`
+- `metric_style` — `bars` | `sparkline` | `none` *(applies to `capsule` and `cards`; `sparkline` draws a live 24-sample history polyline + translucent fill)*
+- `clean_icon` — `spark` | `bolt` | `sweep` | `ring` | `pulse` | `hex`
 - `clean_position` — `left` | `right`
-- `show_progress_bars` — `1` or `0` (applies to `capsule` and `cards`)
+- `show_progress_bars` — `1` or `0` *(legacy shorthand; ignored when `metric_style` is set)*
 - `show_dividers` — `1` or `0`
+- `gradient_angle` — `vertical` *(default)* | `horizontal`
+- `glass_sheen` — `0` to `100` *(top-edge highlight intensity %; `0` disables sheen for matte/OLED themes, default `11`)*
+- `show_ram`, `show_cpu`, `show_disk` — `1` or `0` *(pill width adapts automatically: 164px for 1 metric, 224px for 2, 284px for 3; toast and expanded drawer remain 284px; at least 1 metric is always kept visible)*
+- `ram_label`, `cpu_label`, `disk_label` — Custom short labels (up to 6 characters, e.g. `MEM`, `PROC`, `IO`)
 - `corner_radius` — `0` to `22` (logical px; `0`–`3` for sharp/cyberpunk, `10`–`14` for soft glass)
 - `border_width` — `0.0` to `3.0`
 - `font_family` — Any installed Windows font (e.g. `Segoe UI`, `Cascadia Mono`, `Consolas`, `JetBrains Mono`; falls back automatically to `Consolas`/`Segoe UI` if missing)
@@ -71,4 +78,4 @@ Want your skin featured in the official `themes/` pack?
 
 1. **Fork** the repository, add `themes/<your-skin-name>.ini`, and register its filename in `themes/manifest.json`.
 2. **Test** it live in RamRocket across Collapsed, Toast, and Expanded drawer states (verify text contrast and legibility — keep `accent` bright enough for the dark checkbox checkmark).
-3. **Open a Pull Request** (or use the **Submit Skin** dialog at [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev) / the **Community Skin Submission** Issue template) with a screenshot of your skin on your desktop.
+3. **Open a Pull Request** — or design visually in **Skin Studio** and submit straight through the **Submit Skin** dialog at [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev) (or the **Community Skin Submission** Issue template) with a screenshot of your skin on your desktop.

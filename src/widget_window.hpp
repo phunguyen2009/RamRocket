@@ -66,6 +66,7 @@ private:
     void StopThemeWatcher();
     void ApplyGlobalHotkey();
 
+    void PushHistorySample(const SystemSnapshot& snap);
     void InitTrayIcon();
     void UpdateTrayIcon(bool forceIconRefresh = false);
     void RemoveTrayIcon();

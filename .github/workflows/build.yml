@@ -55,8 +55,11 @@ jobs:
               if ($k -eq 'layout_style' -and @('capsule','compact','cards','bento') -notcontains $v.ToLowerInvariant()) {
                 throw "Invalid layout_style '$v' in $($f.Name)"
               }
-              if ($k -eq 'clean_icon' -and @('spark','bolt','sweep','ring') -notcontains $v.ToLowerInvariant()) {
+              if ($k -eq 'clean_icon' -and @('spark','bolt','sweep','ring','pulse','hex') -notcontains $v.ToLowerInvariant()) {
                 throw "Invalid clean_icon '$v' in $($f.Name)"
+              }
+              if ($k -eq 'metric_style' -and @('bars','sparkline','graph','none','minimal') -notcontains $v.ToLowerInvariant()) {
+                throw "Invalid metric_style '$v' in $($f.Name)"
               }
               if ($v.StartsWith('#') -and $v -notmatch '^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$') {
                 throw "Invalid hex color '$v' for '$k' in $($f.Name)"

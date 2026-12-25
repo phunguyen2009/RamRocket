@@ -91,6 +91,7 @@ Theme ParseThemeText(const std::string& id, const std::string& content) {
         t.name = Utf8ToWide(id);
     }
 
+    bool explicitMetricStyle = false;
     std::size_t pos = 0;
     while (pos <= content.size()) {
         std::size_t next = content.find('\n', pos);
@@ -120,13 +121,57 @@ Theme ParseThemeText(const std::string& id, const std::string& content) {
             if (lo == "bolt") t.cleanIcon = CleanIconStyle::Bolt;
             else if (lo == "sweep") t.cleanIcon = CleanIconStyle::Sweep;
             else if (lo == "ring") t.cleanIcon = CleanIconStyle::Ring;
+            else if (lo == "pulse") t.cleanIcon = CleanIconStyle::Pulse;
+            else if (lo == "hex") t.cleanIcon = CleanIconStyle::Hex;
             else t.cleanIcon = CleanIconStyle::Spark;
+        } else if (key == "metric_style") {
+            const std::string lo = ToLowerAscii(val);
+            explicitMetricStyle = true;
+            if (lo == "sparkline" || lo == "graph") {
+                t.metricStyle = MetricStyle::Sparkline;
+                t.showProgressBars = true;
+            } else if (lo == "none" || lo == "minimal") {
+                t.metricStyle = MetricStyle::None;
+                t.showProgressBars = false;
+            } else {
+                t.metricStyle = MetricStyle::Bars;
+                t.showProgressBars = true;
+            }
         } else if (key == "clean_position") {
             t.cleanOnRight = (ToLowerAscii(val) == "right");
         } else if (key == "show_progress_bars") {
             t.showProgressBars = ParseBoolAscii(val, t.showProgressBars);
+            if (!explicitMetricStyle) {
+                t.metricStyle = t.showProgressBars ? MetricStyle::Bars : MetricStyle::None;
+            }
         } else if (key == "show_dividers") {
             t.showDividers = ParseBoolAscii(val, t.showDividers);
+        } else if (key == "gradient_angle") {
+            const std::string lo = ToLowerAscii(val);
+            t.horizontalGradient = (lo == "horizontal" || lo == "90" || lo == "left-right");
+        } else if (key == "glass_sheen") {
+            int parsed = t.glassSheenPct;
+            if (TryParseInt(val, parsed)) {
+                t.glassSheenPct = std::clamp(parsed, 0, 100);
+            }
+        } else if (key == "show_ram") {
+            t.showRam = ParseBoolAscii(val, t.showRam);
+        } else if (key == "show_cpu") {
+            t.showCpu = ParseBoolAscii(val, t.showCpu);
+        } else if (key == "show_disk") {
+            t.showDisk = ParseBoolAscii(val, t.showDisk);
+        } else if (key == "ram_label" && !val.empty()) {
+            std::wstring w = Utf8ToWide(val);
+            if (w.size() > 6) w.resize(6);
+            t.ramLabel = std::move(w);
+        } else if (key == "cpu_label" && !val.empty()) {
+            std::wstring w = Utf8ToWide(val);
+            if (w.size() > 6) w.resize(6);
+            t.cpuLabel = std::move(w);
+        } else if (key == "disk_label" && !val.empty()) {
+            std::wstring w = Utf8ToWide(val);
+            if (w.size() > 6) w.resize(6);
+            t.diskLabel = std::move(w);
         } else if (key == "corner_radius") {
             t.cornerRadius = std::clamp(ParseFloatVal(val, t.cornerRadius), 0.0f, 22.0f);
         } else if (key == "border_width") {
@@ -170,6 +215,10 @@ Theme ParseThemeText(const std::string& id, const std::string& content) {
         } else if (key == "panel_border") {
             ParseHexColor(val, t.panelBorder);
         }
+    }
+
+    if (!t.showRam && !t.showCpu && !t.showDisk) {
+        t.showRam = true;
     }
 
     return t;

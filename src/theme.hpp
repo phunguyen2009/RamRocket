@@ -19,7 +19,15 @@ enum class CleanIconStyle {
     Spark, // 4-point geometric clean sparkle
     Bolt,  // Crisp minimal lightning purge
     Sweep, // Dual-wave refresh sweep
-    Ring   // Radial pulse ring
+    Ring,  // Radial pulse ring
+    Pulse, // Precision telemetry waveform
+    Hex    // Industrial hexagon core
+};
+
+enum class MetricStyle {
+    Bars,      // Micro rounded progress bars
+    Sparkline, // Live 24-sample telemetry history line
+    None       // Clean typography only
 };
 
 struct ColorArgb {
@@ -35,9 +43,19 @@ struct Theme {
 
     LayoutStyle layout = LayoutStyle::Capsule;
     CleanIconStyle cleanIcon = CleanIconStyle::Spark;
+    MetricStyle metricStyle = MetricStyle::Bars;
     bool cleanOnRight = false;
     bool showProgressBars = true;
     bool showDividers = true;
+    bool horizontalGradient = false;
+    int glassSheenPct = 11;
+
+    bool showRam = true;
+    bool showCpu = true;
+    bool showDisk = true;
+    std::wstring ramLabel = L"RAM";
+    std::wstring cpuLabel = L"CPU";
+    std::wstring diskLabel = L"DISK";
 
     float cornerRadius = 12.0f;
     float borderWidth = 1.0f;
