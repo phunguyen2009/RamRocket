@@ -357,8 +357,8 @@ button {
   min-height: 268px;
   padding: 22px 16px 42px;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-start;
+  justify-content: flex-start;
   overflow: auto;
 }
 
@@ -443,7 +443,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  max-width: 100%;
+  margin: auto;
 }
 
 .workbench-footer {

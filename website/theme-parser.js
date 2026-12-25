@@ -231,9 +231,9 @@
     const isMono = lower.includes('mono') || lower.includes('consolas') || lower.includes('code') || lower.includes('courier');
     const safeReq = req.replace(/["'\\;{}<>]/g, '');
     if (isMono) {
-      return `"${safeReq}", "Cascadia Mono", "Consolas", ui-monospace, monospace`;
+      return `'${safeReq}', 'Cascadia Mono', 'Consolas', ui-monospace, monospace`;
     }
-    return `"${safeReq}", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif`;
+    return `'${safeReq}', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif`;
   }
 
   function isTrustedGitHubUrl(url) {

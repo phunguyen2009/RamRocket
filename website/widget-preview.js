@@ -457,7 +457,7 @@
 
       container.innerHTML = `
         <div class="rr-scale-envelope" style="width:${scaledW}px;height:${scaledH}px">
-          <div class="rr-widget-root" style="width:${logicalW}px;font-family:${fontStack};transform:scale(${scale});transform-origin:top left">
+          <div class="rr-widget-root" style="width:${logicalW}px;font-family:${escapeHtml(fontStack)};transform:scale(${scale});transform-origin:top left">
             ${renderPanelHtml(t, alphaScale)}
             ${renderPillHtml(t, alphaScale)}
           </div>
