@@ -1,0 +1,40 @@
+name: Community Skin Submission
+description: Share your custom RamRocket .ini skin with the desktop customization community
+title: "[Skin] <Your Skin Name>"
+labels: ["skin-submission"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing your custom skin! Prefer Git? You can also open a Pull Request adding `themes/<your-skin>.ini` directly.
+  - type: input
+    id: skin_name
+    attributes:
+      label: Skin Name & File ID
+      description: e.g. Tokyo Night (`tokyo-night.ini`)
+      placeholder: Tokyo Night (tokyo-night.ini)
+    validations:
+      required: true
+  - type: input
+    id: author
+    attributes:
+      label: Author Credit
+      description: Name or GitHub handle to credit inside the skin file and gallery
+      placeholder: "@your-handle"
+    validations:
+      required: true
+  - type: textarea
+    id: ini_content
+    attributes:
+      label: Skin .ini Content
+      description: Paste the full contents of your tested `.ini` theme file
+      render: ini
+    validations:
+      required: true
+  - type: textarea
+    id: preview
+    attributes:
+      label: Desktop Screenshot(s)
+      description: Drag & drop screenshots showing the widget (collapsed + expanded drawer) on your desktop
+    validations:
+      required: true

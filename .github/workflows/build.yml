@@ -1,0 +1,47 @@
+name: Build Windows x64
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (MSVC x64)
+        run: cmake -S . -B build -A x64
+
+      - name: Build Release binary
+        run: cmake --build build --config Release
+
+      - name: Package portable artifact with starter skins
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist\themes -Force | Out-Null
+          Copy-Item build\Release\RamRocket.exe dist\RamRocket.exe
+          Copy-Item themes\* dist\themes\ -Force
+          Copy-Item LICENSE dist\LICENSE
+          Copy-Item README.md dist\README.md
+          Compress-Archive -Path dist\* -DestinationPath RamRocket-x64.zip -Force
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RamRocket-x64
+          path: RamRocket-x64.zip
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: RamRocket-x64.zip
+          generate_release_notes: true
