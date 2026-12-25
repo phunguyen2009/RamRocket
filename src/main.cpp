@@ -24,10 +24,58 @@ void EnablePerMonitorDpiV2() {
     SetProcessDPIAware();
 }
 
+void EnableEcoQos() {
+    // Hint Windows 11 Thread Director / EcoQoS to run idle telemetry on efficiency cores.
+    struct RrPowerThrottlingState {
+        ULONG Version;
+        ULONG ControlMask;
+        ULONG StateMask;
+    };
+    using SetProcessInfoFn = BOOL(WINAPI*)(HANDLE, int, LPVOID, DWORD);
+    HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll");
+    if (!kernel32) return;
+    auto fn = reinterpret_cast<SetProcessInfoFn>(
+        reinterpret_cast<void*>(GetProcAddress(kernel32, "SetProcessInformation")));
+    if (!fn) return;
+    constexpr int kProcessPowerThrottling = 4;
+    RrPowerThrottlingState state{1u, 1u, 1u};
+    fn(GetCurrentProcess(), kProcessPowerThrottling, &state, sizeof(state));
+}
+
+bool IsWindowsBuildAtLeast(ULONG minBuild) {
+    using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    if (!ntdll) return false;
+    auto fn = reinterpret_cast<RtlGetVersionFn>(
+        reinterpret_cast<void*>(GetProcAddress(ntdll, "RtlGetVersion")));
+    if (!fn) return false;
+    OSVERSIONINFOW info{};
+    info.dwOSVersionInfoSize = sizeof(info);
+    return (fn(&info) == 0) && (info.dwMajorVersion > 10 ||
+                                (info.dwMajorVersion == 10 && info.dwBuildNumber >= minBuild));
+}
+
+void EnableSystemDarkMenus() {
+    // Undocumented uxtheme ordinals 135/136 enable native Dark Mode Win32 popup menus on Win10 1903+ and Win11.
+    if (!IsWindowsBuildAtLeast(18362)) return;
+    HMODULE uxtheme = LoadLibraryExW(L"uxtheme.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!uxtheme) return;
+    using SetPreferredAppModeFn = int(WINAPI*)(int);
+    using FlushMenuThemesFn = void(WINAPI*)();
+    auto setMode = reinterpret_cast<SetPreferredAppModeFn>(
+        reinterpret_cast<void*>(GetProcAddress(uxtheme, MAKEINTRESOURCEA(135))));
+    auto flushMenus = reinterpret_cast<FlushMenuThemesFn>(
+        reinterpret_cast<void*>(GetProcAddress(uxtheme, MAKEINTRESOURCEA(136))));
+    if (setMode) setMode(1); // AllowDark: follows Windows Light/Dark mode automatically
+    if (flushMenus) flushMenus();
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE /*hPrev*/, PWSTR lpCmdLine, int /*nCmdShow*/) {
     EnablePerMonitorDpiV2();
+    EnableEcoQos();
+    EnableSystemDarkMenus();
 
     const bool isElevatedRestart = (lpCmdLine != nullptr && std::wcsstr(lpCmdLine, L"--elevated-restart") != nullptr);
 

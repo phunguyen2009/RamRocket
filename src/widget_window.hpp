@@ -49,6 +49,8 @@ private:
     void ReloadThemes(bool keepCurrentId);
     void ApplyThemeIndex(std::size_t idx, bool persist);
     void CycleTheme(int delta);
+    void SyncSystemTheme(bool persistIfChanged);
+    void UpdateFullscreenAutoHide();
 
     void OnTimer(UINT_PTR timerId);
     void OnMouseMove(int x, int y);
@@ -86,6 +88,7 @@ private:
     PanelMode panelMode_ = PanelMode::Collapsed;
     bool openBelow_ = false;
     bool widgetVisible_ = true;
+    bool hiddenByFullscreen_ = false;
 
     int pillScreenX_ = 0;
     int pillScreenY_ = 0;

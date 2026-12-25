@@ -37,6 +37,10 @@ struct AppConfig {
     bool autoCleanEnabled = false;
     int autoCleanThresholdPct = 85;
     bool hotkeyEnabled = true;
+    bool followSystemTheme = false;
+    std::string darkThemeId = "obsidian-glass";
+    std::string lightThemeId = "mica-daylight";
+    bool autoHideFullscreen = false;
 };
 
 std::string TrimAscii(const std::string& s);
@@ -54,6 +58,9 @@ AppConfig ParseConfigText(const std::string& content);
 std::string SerializeConfigText(const AppConfig& cfg);
 std::string ChoosePreferredConfigText(bool portableWritable, const std::string& portableText,
                                       const std::string& appDataText, bool appDataNewer);
+std::string SelectThemeForSystemMode(const AppConfig& cfg, bool systemIsLight);
+bool ShouldAutoHideForNotificationState(int qunsState);
+bool IsSystemLightTheme();
 
 AppConfig LoadConfig();
 bool SaveConfig(const AppConfig& cfg);

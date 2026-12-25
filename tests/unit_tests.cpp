@@ -111,7 +111,11 @@ void TestConfigParser() {
         "scale_pct=135\n"
         "auto_clean_enabled=True\n"
         "auto_clean_threshold_pct=999\n"
-        "hotkey_enabled=0\n";
+        "hotkey_enabled=0\n"
+        "follow_system_theme=1\n"
+        "dark_theme=Tokyo-Night\n"
+        "light_theme=Paper-Ink\n"
+        "auto_hide_fullscreen=yes\n";
     const AppConfig parsed = ParseConfigText(withBom);
     CHECK(parsed.hasSavedPosition);
     CHECK(parsed.pillX == 320);
@@ -124,6 +128,10 @@ void TestConfigParser() {
     CHECK(parsed.autoCleanEnabled);
     CHECK(parsed.autoCleanThresholdPct == 98);
     CHECK(!parsed.hotkeyEnabled);
+    CHECK(parsed.followSystemTheme);
+    CHECK(parsed.darkThemeId == "tokyo-night");
+    CHECK(parsed.lightThemeId == "paper-ink");
+    CHECK(parsed.autoHideFullscreen);
 
     // Round-trip serialization
     const AppConfig roundTrip = ParseConfigText(SerializeConfigText(parsed));
@@ -138,6 +146,27 @@ void TestConfigParser() {
     CHECK(roundTrip.autoCleanEnabled == parsed.autoCleanEnabled);
     CHECK(roundTrip.autoCleanThresholdPct == parsed.autoCleanThresholdPct);
     CHECK(roundTrip.hotkeyEnabled == parsed.hotkeyEnabled);
+    CHECK(roundTrip.followSystemTheme == parsed.followSystemTheme);
+    CHECK(roundTrip.darkThemeId == parsed.darkThemeId);
+    CHECK(roundTrip.lightThemeId == parsed.lightThemeId);
+    CHECK(roundTrip.autoHideFullscreen == parsed.autoHideFullscreen);
+
+    // System Light/Dark theme selection + empty fallbacks
+    CHECK(SelectThemeForSystemMode(parsed, false) == "tokyo-night");
+    CHECK(SelectThemeForSystemMode(parsed, true) == "paper-ink");
+    AppConfig emptyThemePrefs{};
+    emptyThemePrefs.darkThemeId.clear();
+    emptyThemePrefs.lightThemeId.clear();
+    CHECK(SelectThemeForSystemMode(emptyThemePrefs, false) == "obsidian-glass");
+    CHECK(SelectThemeForSystemMode(emptyThemePrefs, true) == "mica-daylight");
+
+    // Fullscreen notification state filter (QUNS_BUSY=2, QUNS_RUNNING_D3D_FULL_SCREEN=3, QUNS_PRESENTATION_MODE=4)
+    CHECK(!ShouldAutoHideForNotificationState(1));
+    CHECK(ShouldAutoHideForNotificationState(2));
+    CHECK(ShouldAutoHideForNotificationState(3));
+    CHECK(ShouldAutoHideForNotificationState(4));
+    CHECK(!ShouldAutoHideForNotificationState(5));
+    CHECK(!ShouldAutoHideForNotificationState(7));
 
     // Read-only portable folder must prefer AppData config even when a stale portable file exists
     CHECK(ChoosePreferredConfigText(false, "theme=old", "theme=new", false) == "theme=new");
@@ -221,6 +250,12 @@ void TestThemeParser() {
     CHECK(miniExpanded.pillRect.w == 164);
     CHECK(miniExpanded.panelRect.w == 284);
     CHECK(miniExpanded.winW >= miniExpanded.panelRect.w);
+
+    // Light vs Dark theme classification (matches website isLightTheme threshold >= 0.50)
+    Theme darkDef = MakeDefaultTheme();
+    CHECK(!IsLightTheme(darkDef));
+    Theme lightSample = ParseThemeText("light", "[Colors]\nbg_top=#F0F3F6FB\n");
+    CHECK(IsLightTheme(lightSample));
 
     // Validate all bundled themes/*.ini files on disk when running from repo tree
     const std::wstring candidateDirs[] = {L"themes", L"..\\themes", L"..\\..\\themes"};

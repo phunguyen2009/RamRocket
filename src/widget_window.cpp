@@ -31,6 +31,8 @@ constexpr UINT kCmdReloadThemes = 2008;
 constexpr UINT kCmdOpenThemesFolder = 2009;
 constexpr UINT kCmdExit = 2010;
 constexpr UINT kCmdToggleHotkey = 2011;
+constexpr UINT kCmdToggleFollowTheme = 2012;
+constexpr UINT kCmdToggleAutoHideFs = 2013;
 
 constexpr UINT kCmdOpacity100 = 2100;
 constexpr UINT kCmdOpacity90 = 2101;
@@ -93,6 +95,15 @@ std::wstring EscapeMenuText(const std::wstring& s) {
     return out;
 }
 
+void FlushSystemMenuTheme() {
+    HMODULE uxtheme = GetModuleHandleW(L"uxtheme.dll");
+    if (!uxtheme) return;
+    using FlushMenuThemesFn = void(WINAPI*)();
+    auto flushMenus = reinterpret_cast<FlushMenuThemesFn>(
+        reinterpret_cast<void*>(GetProcAddress(uxtheme, MAKEINTRESOURCEA(136))));
+    if (flushMenus) flushMenus();
+}
+
 } // namespace
 
 WidgetWindow::WidgetWindow() {
@@ -116,7 +127,10 @@ WidgetWindow::~WidgetWindow() {
 }
 
 void WidgetWindow::ReloadThemes(bool keepCurrentId) {
-    const std::string targetId = keepCurrentId ? config_.themeId : std::string("obsidian-glass");
+    std::string targetId = keepCurrentId ? config_.themeId : std::string("obsidian-glass");
+    if (keepCurrentId && config_.followSystemTheme) {
+        targetId = SelectThemeForSystemMode(config_, IsSystemLightTheme());
+    }
     themes_ = LoadAllThemes();
     activeThemeIdx_ = FindThemeIndexById(themes_, targetId);
     state_.theme = themes_[activeThemeIdx_];
@@ -128,12 +142,56 @@ void WidgetWindow::ApplyThemeIndex(std::size_t idx, bool persist) {
     activeThemeIdx_ = idx % themes_.size();
     state_.theme = themes_[activeThemeIdx_];
     config_.themeId = state_.theme.id;
+    if (IsLightTheme(state_.theme)) {
+        config_.lightThemeId = state_.theme.id;
+    } else {
+        config_.darkThemeId = state_.theme.id;
+    }
     if (persist) {
         SaveConfig(config_);
     }
     ClampPositionAndUpdateLayout();
     UpdateTrayIcon(true);
     RenderNow();
+}
+
+void WidgetWindow::SyncSystemTheme(bool persistIfChanged) {
+    if (!config_.followSystemTheme || themes_.empty()) return;
+    const std::string desired = SelectThemeForSystemMode(config_, IsSystemLightTheme());
+    const std::size_t nextIdx = FindThemeIndexById(themes_, desired);
+    if (nextIdx != activeThemeIdx_) {
+        ApplyThemeIndex(nextIdx, persistIfChanged);
+    }
+}
+
+void WidgetWindow::UpdateFullscreenAutoHide() {
+    if (!hwnd_) return;
+    if (!config_.autoHideFullscreen || !widgetVisible_) {
+        if (hiddenByFullscreen_) {
+            hiddenByFullscreen_ = false;
+            if (widgetVisible_) {
+                ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+                ApplyTopmostStyle();
+                RenderNow();
+            }
+        }
+        return;
+    }
+    if (dragging_ || panelMode_ == PanelMode::Expanded) {
+        return;
+    }
+    QUERY_USER_NOTIFICATION_STATE quns = QUNS_ACCEPTS_NOTIFICATIONS;
+    const bool wantHide = SUCCEEDED(SHQueryUserNotificationState(&quns)) &&
+                          ShouldAutoHideForNotificationState(static_cast<int>(quns));
+    if (wantHide && !hiddenByFullscreen_) {
+        hiddenByFullscreen_ = true;
+        ShowWindow(hwnd_, SW_HIDE);
+    } else if (!wantHide && hiddenByFullscreen_) {
+        hiddenByFullscreen_ = false;
+        ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+        ApplyTopmostStyle();
+        RenderNow();
+    }
 }
 
 void WidgetWindow::CycleTheme(int delta) {
@@ -198,6 +256,7 @@ bool WidgetWindow::Create(HINSTANCE hInstance) {
 void WidgetWindow::Show() {
     if (!hwnd_) return;
     widgetVisible_ = true;
+    hiddenByFullscreen_ = false;
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     SetWindowPos(hwnd_, config_.alwaysOnTop ? HWND_TOPMOST : HWND_TOP,
                  0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -300,6 +359,13 @@ LRESULT WidgetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_DISPLAYCHANGE:
             ClampPositionAndUpdateLayout();
             RenderNow();
+            return 0;
+
+        case WM_SETTINGCHANGE:
+            if (lParam != 0 && _wcsicmp(reinterpret_cast<LPCWSTR>(lParam), L"ImmersiveColorSet") == 0) {
+                FlushSystemMenuTheme();
+                SyncSystemTheme(true);
+            }
             return 0;
 
         case WM_COMMAND:
@@ -424,14 +490,16 @@ void WidgetWindow::ClampPositionAndUpdateLayout() {
 }
 
 void WidgetWindow::RenderNow() {
-    if (!hwnd_ || !widgetVisible_) return;
+    if (!hwnd_ || !widgetVisible_ || hiddenByFullscreen_) return;
     state_.config = config_;
     renderer_.RenderToLayeredWindow(hwnd_, winScreenX_, winScreenY_, layout_, state_);
 }
 
 void WidgetWindow::OnTimer(UINT_PTR timerId) {
     if (timerId == kTimerMetrics) {
-        const bool needTopProcs = (panelMode_ == PanelMode::Expanded) && widgetVisible_;
+        UpdateFullscreenAutoHide();
+        const bool effectivelyVisible = widgetVisible_ && !hiddenByFullscreen_;
+        const bool needTopProcs = (panelMode_ == PanelMode::Expanded) && effectivelyVisible;
         state_.snapshot = collector_.Sample(needTopProcs);
         PushHistorySample(state_.snapshot);
         UpdateTrayIcon(false);
@@ -662,6 +730,8 @@ void WidgetWindow::OnContextMenu(POINT screenPt) {
             AppendMenuW(themesMenu, flags, kCmdThemeBase + static_cast<UINT>(i), label.c_str());
         }
         AppendMenuW(themesMenu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(themesMenu, MF_STRING | (config_.followSystemTheme ? MF_CHECKED : 0),
+                    kCmdToggleFollowTheme, L"Follow Windows Light/Dark");
         AppendMenuW(themesMenu, MF_STRING, kCmdReloadThemes, L"Reload Skins");
         AppendMenuW(themesMenu, MF_STRING, kCmdOpenThemesFolder, L"Open themes/ Folder...");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(themesMenu), L"Skins / Themes");
@@ -720,6 +790,7 @@ void WidgetWindow::OnContextMenu(POINT screenPt) {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING | (widgetVisible_ ? MF_CHECKED : 0), kCmdToggleVisible, L"Show Widget");
     AppendMenuW(menu, MF_STRING | (config_.alwaysOnTop ? MF_CHECKED : 0), kCmdToggleTopmost, L"Always on Top");
+    AppendMenuW(menu, MF_STRING | (config_.autoHideFullscreen ? MF_CHECKED : 0), kCmdToggleAutoHideFs, L"Auto-hide in Fullscreen");
     AppendMenuW(menu, MF_STRING | (config_.lockPosition ? MF_CHECKED : 0), kCmdToggleLockPos, L"Lock Position");
     AppendMenuW(menu, MF_STRING | (config_.hotkeyEnabled ? MF_CHECKED : 0), kCmdToggleHotkey, L"Global Hotkey (Ctrl+Alt+R)");
     AppendMenuW(menu, MF_STRING | (IsStartupEnabled() ? MF_CHECKED : 0), kCmdToggleStartup, L"Start with Windows");
@@ -776,6 +847,20 @@ void WidgetWindow::OnCommand(UINT cmdId) {
             ApplyGlobalHotkey();
             break;
 
+        case kCmdToggleFollowTheme:
+            config_.followSystemTheme = !config_.followSystemTheme;
+            SaveConfig(config_);
+            if (config_.followSystemTheme) {
+                SyncSystemTheme(true);
+            }
+            break;
+
+        case kCmdToggleAutoHideFs:
+            config_.autoHideFullscreen = !config_.autoHideFullscreen;
+            SaveConfig(config_);
+            UpdateFullscreenAutoHide();
+            break;
+
         case kCmdSizeInc:
             SetScalePct(config_.scalePct + 5);
             break;
@@ -829,6 +914,7 @@ void WidgetWindow::OnCommand(UINT cmdId) {
 
         case kCmdToggleVisible:
             widgetVisible_ = !widgetVisible_;
+            hiddenByFullscreen_ = false;
             ShowWindow(hwnd_, widgetVisible_ ? SW_SHOWNOACTIVATE : SW_HIDE);
             if (widgetVisible_) {
                 ApplyTopmostStyle();
@@ -912,7 +998,7 @@ void WidgetWindow::OnCleanFinished() {
     PushHistorySample(state_.snapshot);
     UpdateTrayIcon(false);
 
-    if (widgetVisible_ && panelMode_ != PanelMode::Expanded) {
+    if (widgetVisible_ && !hiddenByFullscreen_ && panelMode_ != PanelMode::Expanded) {
         panelMode_ = PanelMode::Toast;
         ClampPositionAndUpdateLayout();
         SetTimer(hwnd_, kTimerToast, 4500, nullptr);

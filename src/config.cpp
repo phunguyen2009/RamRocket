@@ -237,6 +237,14 @@ AppConfig ParseConfigText(const std::string& content) {
             }
         } else if (key == "hotkey_enabled") {
             cfg.hotkeyEnabled = ParseBoolAscii(val, cfg.hotkeyEnabled);
+        } else if (key == "follow_system_theme") {
+            cfg.followSystemTheme = ParseBoolAscii(val, cfg.followSystemTheme);
+        } else if (key == "dark_theme" && !val.empty()) {
+            cfg.darkThemeId = ToLowerAscii(val);
+        } else if (key == "light_theme" && !val.empty()) {
+            cfg.lightThemeId = ToLowerAscii(val);
+        } else if (key == "auto_hide_fullscreen") {
+            cfg.autoHideFullscreen = ParseBoolAscii(val, cfg.autoHideFullscreen);
         }
     }
 
@@ -263,7 +271,39 @@ std::string SerializeConfigText(const AppConfig& cfg) {
     out += std::string("auto_clean_enabled=") + (cfg.autoCleanEnabled ? "1\n" : "0\n");
     out += "auto_clean_threshold_pct=" + std::to_string(std::clamp(cfg.autoCleanThresholdPct, 50, 98)) + "\n";
     out += std::string("hotkey_enabled=") + (cfg.hotkeyEnabled ? "1\n" : "0\n");
+    out += std::string("follow_system_theme=") + (cfg.followSystemTheme ? "1\n" : "0\n");
+    out += "dark_theme=" + (cfg.darkThemeId.empty() ? std::string("obsidian-glass") : cfg.darkThemeId) + "\n";
+    out += "light_theme=" + (cfg.lightThemeId.empty() ? std::string("mica-daylight") : cfg.lightThemeId) + "\n";
+    out += std::string("auto_hide_fullscreen=") + (cfg.autoHideFullscreen ? "1\n" : "0\n");
     return out;
+}
+
+std::string SelectThemeForSystemMode(const AppConfig& cfg, bool systemIsLight) {
+    if (systemIsLight) {
+        return cfg.lightThemeId.empty() ? std::string("mica-daylight") : cfg.lightThemeId;
+    }
+    return cfg.darkThemeId.empty() ? std::string("obsidian-glass") : cfg.darkThemeId;
+}
+
+bool ShouldAutoHideForNotificationState(int qunsState) {
+    // QUNS_BUSY (2), QUNS_RUNNING_D3D_FULL_SCREEN (3), QUNS_PRESENTATION_MODE (4)
+    return qunsState == 2 || qunsState == 3 || qunsState == 4;
+}
+
+bool IsSystemLightTheme() {
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,
+                      L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                      0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS) {
+        return false;
+    }
+    DWORD val = 0;
+    DWORD type = 0;
+    DWORD size = sizeof(val);
+    const LSTATUS st = RegQueryValueExW(hKey, L"AppsUseLightTheme", nullptr, &type,
+                                        reinterpret_cast<BYTE*>(&val), &size);
+    RegCloseKey(hKey);
+    return (st == ERROR_SUCCESS && type == REG_DWORD && val != 0);
 }
 
 std::string ChoosePreferredConfigText(bool portableWritable, const std::string& portableText,

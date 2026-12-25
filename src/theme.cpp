@@ -80,6 +80,15 @@ bool ParseHexColor(const std::string& hex, ColorArgb& out) {
     return false;
 }
 
+bool IsLightTheme(const Theme& t) {
+    auto lin = [](std::uint8_t ch) -> double {
+        const double s = static_cast<double>(ch) / 255.0;
+        return (s <= 0.03928) ? (s / 12.92) : std::pow((s + 0.055) / 1.055, 2.4);
+    };
+    const double lum = 0.2126 * lin(t.bgTop.r) + 0.7152 * lin(t.bgTop.g) + 0.0722 * lin(t.bgTop.b);
+    return lum >= 0.50;
+}
+
 Theme MakeDefaultTheme() {
     return Theme{};
 }
