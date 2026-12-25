@@ -1,7 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 Nguyen Hoang Phu
+
 #include "system_metrics.hpp"
+#include "config.hpp"
 #include "metrics_math.hpp"
 
-#include <windows.h>
 #include <pdh.h>
 #include <pdhmsg.h>
 #include <psapi.h>
@@ -21,15 +24,6 @@ std::uint64_t FileTimeToU64(const FILETIME& ft) {
     ui.HighPart = ft.dwHighDateTime;
     return ui.QuadPart;
 }
-
-struct ScopedHandle {
-    HANDLE h = nullptr;
-    ~ScopedHandle() {
-        if (h && h != INVALID_HANDLE_VALUE) {
-            CloseHandle(h);
-        }
-    }
-};
 
 std::wstring NormalizeProcessName(const wchar_t* exeFile, std::wstring& lowerKey) {
     std::wstring display = exeFile ? exeFile : L"";
@@ -57,11 +51,7 @@ std::vector<ProcessRamEntry> QueryTopProcesses(std::size_t maxCount) {
         do {
             if (pe.th32ProcessID == 0 || pe.th32ProcessID == 4) continue;
 
-            ScopedHandle proc{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
-                                          FALSE, pe.th32ProcessID)};
-            if (!proc.h) {
-                proc.h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID);
-            }
+            ScopedHandle proc{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID)};
             if (!proc.h) continue;
 
             PROCESS_MEMORY_COUNTERS_EX pmc{};
@@ -79,7 +69,6 @@ std::vector<ProcessRamEntry> QueryTopProcesses(std::size_t maxCount) {
                 entry.displayName = std::move(disp);
             }
             entry.workingSetBytes += static_cast<std::uint64_t>(pmc.WorkingSetSize);
-            entry.privateBytes += static_cast<std::uint64_t>(pmc.PrivateUsage);
             entry.instanceCount += 1;
         } while (Process32NextW(snap.h, &pe));
     }
@@ -112,7 +101,7 @@ SystemMetricsCollector::SystemMetricsCollector() {
     PDH_HQUERY query = nullptr;
     if (PdhOpenQueryW(nullptr, 0, &query) == ERROR_SUCCESS && query) {
         PDH_HCOUNTER counter = nullptr;
-        if (PdhAddEnglishCounterW(query, L"\\PhysicalDisk(_Total)\\% Disk Time", 0, &counter) == ERROR_SUCCESS) {
+        if (PdhAddEnglishCounterW(query, L"\\PhysicalDisk(_Total)\\% Idle Time", 0, &counter) == ERROR_SUCCESS) {
             pdhQuery_ = query;
             diskCounter_ = counter;
             PdhCollectQueryData(query);
@@ -139,7 +128,6 @@ SystemSnapshot SystemMetricsCollector::Sample(bool includeTopProcesses) {
     ms.dwLength = sizeof(ms);
     if (GlobalMemoryStatusEx(&ms)) {
         snap.totalPhysBytes = ms.ullTotalPhys;
-        snap.availPhysBytes = ms.ullAvailPhys;
         snap.usedPhysBytes = (ms.ullTotalPhys >= ms.ullAvailPhys)
                                  ? (ms.ullTotalPhys - ms.ullAvailPhys)
                                  : 0;
@@ -184,7 +172,7 @@ SystemSnapshot SystemMetricsCollector::Sample(bool includeTopProcesses) {
             if (PdhGetFormattedCounterValue(static_cast<PDH_HCOUNTER>(diskCounter_),
                                             PDH_FMT_DOUBLE, nullptr, &fmtVal) == ERROR_SUCCESS) {
                 if (fmtVal.CStatus == PDH_CSTATUS_VALID_DATA || fmtVal.CStatus == PDH_CSTATUS_NEW_DATA) {
-                    snap.diskPercent = ClampPercent(fmtVal.doubleValue);
+                    snap.diskPercent = ClampPercent(100.0 - fmtVal.doubleValue);
                 }
             }
         }

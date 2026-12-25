@@ -1,8 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 Nguyen Hoang Phu
+
 #include "widget_window.hpp"
 
 #include <windows.h>
 
-#include <cstring>
+#include <cwchar>
 
 namespace {
 
@@ -28,19 +31,20 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE /*hPrev*/, PWSTR lpCmdLine, i
 
     const bool isElevatedRestart = (lpCmdLine != nullptr && std::wcsstr(lpCmdLine, L"--elevated-restart") != nullptr);
 
-    HANDLE hMutex = nullptr;
-    const int attempts = isElevatedRestart ? 25 : 1;
-    for (int i = 0; i < attempts; ++i) {
-        hMutex = CreateMutexW(nullptr, TRUE, kSingleInstanceMutex);
-        if (hMutex && GetLastError() != ERROR_ALREADY_EXISTS) {
-            break;
+    HANDLE hMutex = CreateMutexW(nullptr, TRUE, kSingleInstanceMutex);
+    bool ownsMutex = false;
+    if (hMutex) {
+        if (GetLastError() != ERROR_ALREADY_EXISTS) {
+            ownsMutex = true;
+        } else if (isElevatedRestart) {
+            const DWORD waitRes = WaitForSingleObject(hMutex, 10000);
+            if (waitRes == WAIT_OBJECT_0 || waitRes == WAIT_ABANDONED) {
+                ownsMutex = true;
+            }
         }
-        if (hMutex) {
+        if (!ownsMutex) {
             CloseHandle(hMutex);
             hMutex = nullptr;
-        }
-        if (isElevatedRestart) {
-            Sleep(100);
         }
     }
 

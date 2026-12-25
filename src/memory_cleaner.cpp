@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 Nguyen Hoang Phu
+
 #include "memory_cleaner.hpp"
 #include "config.hpp"
 #include "metrics_math.hpp"
@@ -19,15 +22,6 @@ constexpr ULONG kSystemMemoryListInformation = 80;
 constexpr ULONG kMemoryEmptyWorkingSets = 2;
 constexpr ULONG kMemoryFlushModifiedList = 3;
 constexpr ULONG kMemoryPurgeStandbyList = 4;
-
-struct ScopedHandle {
-    HANDLE h = nullptr;
-    ~ScopedHandle() {
-        if (h && h != INVALID_HANDLE_VALUE) {
-            CloseHandle(h);
-        }
-    }
-};
 
 bool EnableTokenPrivilege(const wchar_t* privilegeName) {
     HANDLE rawToken = nullptr;
@@ -149,24 +143,23 @@ CleanReport ExecuteMemoryClean(const CleanOptions& options) {
     report.isElevated = IsProcessElevated();
 
     const QuickMemState before = ReadQuickMemState();
-    report.beforeInUseBytes = before.inUseBytes;
-    report.beforeCacheBytes = before.cacheBytes;
     report.beforeRamPct = before.ramPct;
 
     if (report.isElevated) {
         EnableTokenPrivilege(SE_PROF_SINGLE_PROCESS_NAME);
-        EnableTokenPrivilege(SE_INCREASE_QUOTA_NAME);
     }
 
     if (options.trimWorkingSets) {
-        report.trimmedProcessCount = TrimAccessibleWorkingSets();
         if (report.isElevated) {
-            report.ntWorkingSetRan = RunNtMemoryListCommand(kMemoryEmptyWorkingSets);
+            report.ntWorkingSetEmptied = RunNtMemoryListCommand(kMemoryEmptyWorkingSets);
+        }
+        if (!report.ntWorkingSetEmptied) {
+            report.trimmedProcessCount = TrimAccessibleWorkingSets();
         }
     }
 
     if (report.isElevated && options.flushModifiedList) {
-        report.ntModifiedFlushed = RunNtMemoryListCommand(kMemoryFlushModifiedList);
+        RunNtMemoryListCommand(kMemoryFlushModifiedList);
     }
 
     if (report.isElevated && options.purgeStandbyList) {
@@ -177,8 +170,6 @@ CleanReport ExecuteMemoryClean(const CleanOptions& options) {
     Sleep(180);
 
     const QuickMemState after = ReadQuickMemState();
-    report.afterInUseBytes = after.inUseBytes;
-    report.afterCacheBytes = after.cacheBytes;
     report.afterRamPct = after.ramPct;
     report.freedInUseBytes = ComputeFreedBytes(before.inUseBytes, after.inUseBytes);
     report.freedCacheBytes = ComputeFreedBytes(before.cacheBytes, after.cacheBytes);

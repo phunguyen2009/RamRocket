@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 Nguyen Hoang Phu
+
 #pragma once
 
 #include <cstdint>
@@ -9,7 +12,6 @@ namespace ramrocket {
 struct ProcessRamEntry {
     std::wstring displayName;
     std::uint64_t workingSetBytes = 0;
-    std::uint64_t privateBytes = 0;
     int instanceCount = 0;
 };
 
@@ -19,7 +21,6 @@ struct SystemSnapshot {
     int diskPercent = 0;
 
     std::uint64_t totalPhysBytes = 0;
-    std::uint64_t availPhysBytes = 0;
     std::uint64_t usedPhysBytes = 0;
 
     std::uint64_t commitTotalBytes = 0;

@@ -1,8 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 Nguyen Hoang Phu
+
 #pragma once
 
+#include <windows.h>
+
+#include <cstdint>
 #include <string>
 
 namespace ramrocket {
+
+struct ScopedHandle {
+    HANDLE h = nullptr;
+    ~ScopedHandle() {
+        if (h && h != INVALID_HANDLE_VALUE) {
+            CloseHandle(h);
+        }
+    }
+    ScopedHandle(const ScopedHandle&) = delete;
+    ScopedHandle& operator=(const ScopedHandle&) = delete;
+    ScopedHandle(HANDLE handle = nullptr) : h(handle) {}
+};
 
 struct AppConfig {
     bool hasSavedPosition = false;
@@ -12,6 +30,7 @@ struct AppConfig {
     bool alwaysOnTop = true;
     bool lockPosition = false;
     int opacityPct = 100;
+    int scalePct = 100;
     bool trimWorkingSets = true;
     bool purgeStandbyList = true;
     bool flushModifiedList = false;
@@ -19,7 +38,15 @@ struct AppConfig {
     int autoCleanThresholdPct = 85;
 };
 
+std::string TrimAscii(const std::string& s);
+std::string ToLowerAscii(std::string s);
+void StripUtf8Bom(std::string& line);
+bool ParseBoolAscii(const std::string& v, bool fallback);
+bool TryParseInt(const std::string& v, int& out);
+std::string ReadSmallFile(const std::wstring& path, std::uint64_t maxBytes = 65536);
+
 std::wstring GetExecutablePath();
+std::wstring GetExecutableDir();
 std::wstring GetConfigFilePath();
 
 AppConfig ParseConfigText(const std::string& content);

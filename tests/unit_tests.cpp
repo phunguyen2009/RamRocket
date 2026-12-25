@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 Nguyen Hoang Phu
+
+#include "config.hpp"
+#include "metrics_math.hpp"
+#include "renderer.hpp"
+#include "system_metrics.hpp"
+#include "theme.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+#include <string>
+
+namespace {
+
+int gFailures = 0;
+
+void Check(bool cond, const char* expr, int line) {
+    if (!cond) {
+        std::fprintf(stderr, "FAIL (line %d): %s\n", line, expr);
+        ++gFailures;
+    }
+}
+
+#define CHECK(expr) Check(static_cast<bool>(expr), #expr, __LINE__)
+
+void TestMetricsMath() {
+    using namespace ramrocket;
+
+    CHECK(ClampPercent(std::numeric_limits<double>::quiet_NaN()) == 0);
+    CHECK(ClampPercent(std::numeric_limits<double>::infinity()) == 0);
+    CHECK(ClampPercent(-5.0) == 0);
+    CHECK(ClampPercent(105.0) == 100);
+    CHECK(ClampPercent(49.6) == 50);
+
+    CHECK(ComputeCpuUsagePercent(100, 200, 100, 150, 300, 200) == 75.0);
+    CHECK(ComputeCpuUsagePercent(100, 200, 100, 100, 200, 100) == 0.0);
+    CHECK(ComputeCpuUsagePercent(200, 200, 100, 100, 300, 200) == 0.0); // counter rollback
+    CHECK(ComputeCpuUsagePercent(100, 200, 100, 300, 300, 100) == 0.0); // idle >= total
+
+    CHECK(ComputeFreedBytes(500, 300) == 200);
+    CHECK(ComputeFreedBytes(300, 500) == 0);
+
+    CHECK(FormatBytesHuman(512) == L"512 B");
+    CHECK(FormatBytesHuman(2048) == L"2 KB");
+    CHECK(FormatBytesHuman(10ULL * 1024 * 1024) == L"10 MB");
+    CHECK(FormatBytesHuman(2ULL * 1024 * 1024 * 1024) == L"2.00 GB");
+    CHECK(FormatBytesCompact(512ULL * 1024 * 1024) == L"512 MB");
+    CHECK(FormatBytesCompact(3ULL * 1024 * 1024 * 1024) == L"3.0 GB");
+}
+
+void TestClampingAndMidScreenDrawer() {
+    using namespace ramrocket;
+
+    // Edge snap within 12px
+    const auto snapped = ClampPillToWorkArea(8, 10, 288, 50, 0, 0, 0, 1920, 1040, 12);
+    CHECK(snapped.x == 0);
+    CHECK(snapped.y == 0);
+
+    // 1080p @ 150% DPI: work area 1020px, expanded panel ~513px, pill 75px, mid-screen y=480
+    // Neither above nor below fits completely; must pick larger side and clamp window Y on-screen.
+    const Theme t = MakeDefaultTheme();
+    const WidgetLayout probe = ComputeWidgetLayout(1.5f, PanelMode::Expanded, false, t);
+    const int panelNeededH = probe.winH - probe.pillRect.h;
+
+    const auto mid = ClampPillToWorkArea(400, 480, probe.winW, probe.pillRect.h,
+                                         panelNeededH, 0, 0, 1920, 1020, 0);
+    // spaceAbove = 480, spaceBelow = 1020 - (480 + 75) = 465 => opens above, but winY clamps >= 0
+    CHECK(!mid.openPanelBelow);
+    const WidgetLayout layAbove = ComputeWidgetLayout(1.5f, PanelMode::Expanded, mid.openPanelBelow, t);
+    const int winYAbove = ClampWindowYToWorkArea(mid.y, layAbove.pillOffsetY, layAbove.winH, 0, 1020);
+    CHECK(winYAbove >= 0);
+    CHECK(winYAbove + layAbove.winH <= 1020);
+
+    const auto midHigh = ClampPillToWorkArea(400, 450, probe.winW, probe.pillRect.h,
+                                             panelNeededH, 0, 0, 1920, 1020, 0);
+    // spaceAbove = 450, spaceBelow = 1020 - (450 + 75) = 495 => opens below, winY stays inside work area
+    CHECK(midHigh.openPanelBelow);
+    const WidgetLayout layBelow = ComputeWidgetLayout(1.5f, PanelMode::Expanded, midHigh.openPanelBelow, t);
+    const int winYBelow = ClampWindowYToWorkArea(midHigh.y, layBelow.pillOffsetY, layBelow.winH, 0, 1020);
+    CHECK(winYBelow >= 0);
+    CHECK(winYBelow + layBelow.winH <= 1020);
+}
+
+void TestConfigParser() {
+    using namespace ramrocket;
+
+    // UTF-8 BOM on line 1, case-insensitive keys, on/off/True bools, clamping
+    const std::string withBom =
+        "\xEF\xBB\xBFtheme=nord-frost\n"
+        "PILL_X=320\n"
+        "pill_y=240\n"
+        "always_on_top=False\n"
+        "lock_position=on\n"
+        "opacity_pct=15\n"
+        "scale_pct=135\n"
+        "auto_clean_enabled=True\n"
+        "auto_clean_threshold_pct=999\n";
+    const AppConfig parsed = ParseConfigText(withBom);
+    CHECK(parsed.hasSavedPosition);
+    CHECK(parsed.pillX == 320);
+    CHECK(parsed.pillY == 240);
+    CHECK(parsed.themeId == "nord-frost");
+    CHECK(!parsed.alwaysOnTop);
+    CHECK(parsed.lockPosition);
+    CHECK(parsed.opacityPct == 40);
+    CHECK(parsed.scalePct == 135);
+    CHECK(parsed.autoCleanEnabled);
+    CHECK(parsed.autoCleanThresholdPct == 98);
+
+    // Round-trip serialization
+    const AppConfig roundTrip = ParseConfigText(SerializeConfigText(parsed));
+    CHECK(roundTrip.hasSavedPosition == parsed.hasSavedPosition);
+    CHECK(roundTrip.pillX == parsed.pillX);
+    CHECK(roundTrip.pillY == parsed.pillY);
+    CHECK(roundTrip.themeId == parsed.themeId);
+    CHECK(roundTrip.alwaysOnTop == parsed.alwaysOnTop);
+    CHECK(roundTrip.lockPosition == parsed.lockPosition);
+    CHECK(roundTrip.opacityPct == parsed.opacityPct);
+    CHECK(roundTrip.scalePct == parsed.scalePct);
+    CHECK(roundTrip.autoCleanEnabled == parsed.autoCleanEnabled);
+    CHECK(roundTrip.autoCleanThresholdPct == parsed.autoCleanThresholdPct);
+
+    // Corrupted pill_x must not count as a valid saved position; out-of-range scale clamps to [65, 200]
+    const AppConfig badPos = ParseConfigText("pill_x=garbage\npill_y=100\nopacity_pct=nope\nscale_pct=20\n");
+    CHECK(!badPos.hasSavedPosition);
+    CHECK(badPos.opacityPct == 100);
+    CHECK(badPos.scalePct == 65);
+    CHECK(ParseConfigText("scale_pct=500\n").scalePct == 200);
+}
+
+void TestThemeParser() {
+    using namespace ramrocket;
+
+    ColorArgb c{};
+    CHECK(ParseHexColor("#112233", c) && c.a == 255 && c.r == 0x11 && c.g == 0x22 && c.b == 0x33);
+    CHECK(ParseHexColor("#80AABBCC", c) && c.a == 0x80 && c.r == 0xAA && c.g == 0xBB && c.b == 0xCC);
+    CHECK(!ParseHexColor("#12345", c));
+    CHECK(!ParseHexColor("#GGGGGG", c));
+
+    // NaN / Inf floats must fall back safely rather than passing through std::clamp
+    const std::string hostile =
+        "\xEF\xBB\xBF[Meta]\n"
+        "name=Hostile & Test\n"
+        "[Layout]\n"
+        "layout_style=cards\n"
+        "clean_icon=bolt\n"
+        "clean_position=right\n"
+        "corner_radius=nan\n"
+        "border_width=inf\n"
+        "show_progress_bars=off\n"
+        "[Colors]\n"
+        "accent=#FF00FF88\n";
+    const Theme t = ParseThemeText("hostile", hostile);
+    CHECK(t.id == "hostile");
+    CHECK(t.name == L"Hostile & Test");
+    CHECK(t.layout == LayoutStyle::Cards);
+    CHECK(t.cleanIcon == CleanIconStyle::Bolt);
+    CHECK(t.cleanOnRight);
+    CHECK(!t.showProgressBars);
+    CHECK(std::isfinite(t.cornerRadius) && t.cornerRadius == 12.0f);
+    CHECK(std::isfinite(t.borderWidth) && t.borderWidth == 1.0f);
+    CHECK(t.accent.r == 0x00 && t.accent.g == 0xFF && t.accent.b == 0x88);
+}
+
+void TestLayoutAndHitTesting() {
+    using namespace ramrocket;
+
+    const float scales[] = {0.65f, 0.85f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f};
+    const LayoutStyle styles[] = {LayoutStyle::Capsule, LayoutStyle::Compact, LayoutStyle::Cards};
+
+    for (float sc : scales) {
+        for (LayoutStyle style : styles) {
+            for (bool cleanRight : {false, true}) {
+                Theme t = MakeDefaultTheme();
+                t.layout = style;
+                t.cleanOnRight = cleanRight;
+
+                const WidgetLayout l = ComputeWidgetLayout(sc, PanelMode::Expanded, false, t);
+                CHECK(l.winW > 0 && l.winH > 0);
+
+                // Drawer rows must never overlap dividers or adjacent sections
+                const int memRowsEnd = l.drawerMemY + static_cast<int>(std::lround(16.0f * sc)) +
+                                       4 * static_cast<int>(std::lround(16.0f * sc));
+                const int procRowsEnd = l.drawerTopProcsY + static_cast<int>(std::lround(16.0f * sc)) +
+                                        4 * static_cast<int>(std::lround(15.0f * sc));
+                CHECK(l.themeBarRect.y + l.themeBarRect.h < l.sizeBarRect.y);
+                CHECK(l.sizeBarRect.y + l.sizeBarRect.h < l.drawerMemY);
+                CHECK(memRowsEnd < l.drawerDivY1);
+                CHECK(l.drawerDivY1 < l.drawerTopProcsY);
+                CHECK(procRowsEnd < l.drawerDivY2);
+                CHECK(l.drawerDivY2 < l.chkWorkingSetRect.y);
+                CHECK(l.chkModifiedRect.y + l.chkModifiedRect.h < l.btnTopmostRect.y);
+                CHECK(l.btnExitRect.y + l.btnExitRect.h < l.panelRect.y + l.panelRect.h);
+
+                // Hit testing centers of all interactive elements
+                auto hitCenter = [&](const RectI& r) {
+                    return HitTestLayout(l, r.x + r.w / 2, r.y + r.h / 2);
+                };
+                CHECK(hitCenter(l.cleanRect) == HitZone::CleanButton);
+                CHECK(hitCenter(l.chevronRect) == HitZone::ChevronButton);
+                CHECK(hitCenter(l.metricRects[1]) == HitZone::PillDrag);
+                CHECK(hitCenter(l.themePrevRect) == HitZone::ThemePrev);
+                CHECK(hitCenter(l.themeNextRect) == HitZone::ThemeNext);
+                CHECK(hitCenter(l.sizeDecRect) == HitZone::SizeDecrease);
+                CHECK(hitCenter(l.sizeResetRect) == HitZone::SizeReset);
+                CHECK(hitCenter(l.sizeIncRect) == HitZone::SizeIncrease);
+                CHECK(hitCenter(l.chkWorkingSetRect) == HitZone::ToggleWorkingSet);
+                CHECK(hitCenter(l.chkStandbyRect) == HitZone::ToggleStandby);
+                CHECK(hitCenter(l.chkModifiedRect) == HitZone::ToggleModified);
+                CHECK(hitCenter(l.btnTopmostRect) == HitZone::ActionTopmost);
+                CHECK(hitCenter(l.btnAutoCleanRect) == HitZone::ActionAutoClean);
+                CHECK(hitCenter(l.btnAdminRect) == HitZone::ActionAdmin);
+                CHECK(hitCenter(l.btnExitRect) == HitZone::ActionExit);
+            }
+        }
+    }
+}
+
+void TestLiveSystemMetricsSmoke() {
+    using namespace ramrocket;
+
+    SystemMetricsCollector collector;
+    Sleep(50);
+    const SystemSnapshot snap = collector.Sample(true);
+    CHECK(snap.totalPhysBytes > 0);
+    CHECK(snap.usedPhysBytes <= snap.totalPhysBytes);
+    CHECK(snap.ramPercent >= 0 && snap.ramPercent <= 100);
+    CHECK(snap.cpuPercent >= 0 && snap.cpuPercent <= 100);
+    CHECK(snap.diskPercent >= 0 && snap.diskPercent <= 100);
+    // Confirms PROCESS_QUERY_LIMITED_INFORMATION alone returns live processes on Windows 10/11
+    CHECK(!snap.topProcesses.empty());
+    CHECK(snap.topProcesses[0].workingSetBytes > 0);
+}
+
+} // namespace
+
+int main() {
+    TestMetricsMath();
+    TestClampingAndMidScreenDrawer();
+    TestConfigParser();
+    TestThemeParser();
+    TestLayoutAndHitTesting();
+    TestLiveSystemMetricsSmoke();
+
+    if (gFailures > 0) {
+        std::fprintf(stderr, "%d test check(s) failed.\n", gFailures);
+        return 1;
+    }
+    std::printf("All RamRocket unit tests passed.\n");
+    return 0;
+}

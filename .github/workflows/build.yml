@@ -8,7 +8,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -20,8 +20,11 @@ jobs:
       - name: Configure CMake (MSVC x64)
         run: cmake -S . -B build -A x64
 
-      - name: Build Release binary
+      - name: Build Release binary and tests
         run: cmake --build build --config Release
+
+      - name: Run unit tests
+        run: ctest --test-dir build -C Release --output-on-failure
 
       - name: Package portable artifact with starter skins
         shell: pwsh
@@ -39,8 +42,19 @@ jobs:
           name: RamRocket-x64
           path: RamRocket-x64.zip
 
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: RamRocket-x64
+
       - name: Publish GitHub Release on tag
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: RamRocket-x64.zip

@@ -5,6 +5,50 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+function(ramrocket_configure_target target_name is_gui)
+    target_compile_definitions(${target_name} PRIVATE
+        UNICODE
+        _UNICODE
+        WINVER=0x0A00
+        _WIN32_WINNT=0x0A00
+        WIN32_LEAN_AND_MEAN
+    )
+    if(MINGW)
+        target_compile_options(${target_name} PRIVATE
+            -Wall
+            -Wextra
+            -ffunction-sections
+            -fdata-sections
+            $<$<CONFIG:Release>:-O2>
+        )
+        target_link_options(${target_name} PRIVATE
+            -static
+            -static-libgcc
+            -static-libstdc++
+            -Wl,--gc-sections
+            $<$<CONFIG:Release>:-s>
+        )
+        if(${is_gui})
+            target_link_options(${target_name} PRIVATE -municode)
+        endif()
+    elseif(MSVC)
+        set_property(TARGET ${target_name} PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        target_compile_definitions(${target_name} PRIVATE _CRT_SECURE_NO_WARNINGS)
+        target_compile_options(${target_name} PRIVATE
+            /W4
+            /utf-8
+            $<$<CONFIG:Release>:/O2>
+        )
+        if(${is_gui})
+            target_link_options(${target_name} PRIVATE
+                /ENTRY:wWinMainCRTStartup
+                /MANIFEST:NO
+            )
+        endif()
+    endif()
+endfunction()
+
 add_executable(RamRocket WIN32
     src/main.cpp
     src/config.cpp
@@ -15,15 +59,6 @@ add_executable(RamRocket WIN32
     src/widget_window.cpp
     resources/app.rc
 )
-
-target_compile_definitions(RamRocket PRIVATE
-    UNICODE
-    _UNICODE
-    WINVER=0x0A00
-    _WIN32_WINNT=0x0A00
-    WIN32_LEAN_AND_MEAN
-)
-
 target_link_libraries(RamRocket PRIVATE
     user32
     gdi32
@@ -33,32 +68,24 @@ target_link_libraries(RamRocket PRIVATE
     psapi
     pdh
 )
+ramrocket_configure_target(RamRocket TRUE)
 
-if(MINGW)
-    target_compile_options(RamRocket PRIVATE
-        -Wall
-        -Wextra
-        -ffunction-sections
-        -fdata-sections
-        $<$<CONFIG:Release>:-O2>
-    )
-    target_link_options(RamRocket PRIVATE
-        -municode
-        -static
-        -static-libgcc
-        -static-libstdc++
-        -Wl,--gc-sections
-        $<$<CONFIG:Release>:-s>
-    )
-elseif(MSVC)
-    target_compile_definitions(RamRocket PRIVATE _CRT_SECURE_NO_WARNINGS)
-    target_compile_options(RamRocket PRIVATE
-        /W4
-        /utf-8
-        $<$<CONFIG:Release>:/O2>
-    )
-    target_link_options(RamRocket PRIVATE
-        /ENTRY:wWinMainCRTStartup
-        /MANIFEST:NO
-    )
-endif()
+enable_testing()
+add_executable(RamRocketTests
+    tests/unit_tests.cpp
+    src/config.cpp
+    src/theme.cpp
+    src/system_metrics.cpp
+    src/renderer.cpp
+)
+target_include_directories(RamRocketTests PRIVATE src)
+target_link_libraries(RamRocketTests PRIVATE
+    user32
+    gdi32
+    gdiplus
+    advapi32
+    psapi
+    pdh
+)
+ramrocket_configure_target(RamRocketTests FALSE)
+add_test(NAME RamRocketTests COMMAND RamRocketTests)

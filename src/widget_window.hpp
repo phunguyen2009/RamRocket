@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 Nguyen Hoang Phu
+
 #pragma once
 
 #include "config.hpp"
@@ -8,7 +11,6 @@
 
 #include <windows.h>
 
-#include <atomic>
 #include <chrono>
 #include <thread>
 #include <vector>
@@ -37,6 +39,8 @@ private:
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
 
     void UpdateDpi();
+    float EffectiveScale() const;
+    void SetScalePct(int newScalePct);
     void ComputeDefaultPositionIfNeeded();
     void ClampPositionAndUpdateLayout();
     void RenderNow();
@@ -50,11 +54,12 @@ private:
     void OnMouseLeave();
     void OnLButtonDown(int x, int y);
     void OnLButtonUp(int x, int y);
+    void OnMouseWheel(short delta, WPARAM keys);
     void OnContextMenu(POINT screenPt);
     void OnCommand(UINT cmdId);
 
-    void TriggerClean(bool fromAutoClean);
-    void OnCleanFinished(CleanReport* report);
+    void TriggerClean();
+    void OnCleanFinished();
 
     void InitTrayIcon();
     void UpdateTrayIcon(bool forceIconRefresh = false);
@@ -87,13 +92,17 @@ private:
     int dragStartPillY_ = 0;
     bool trackingMouse_ = false;
 
-    std::atomic<bool> cleaning_{false};
+    bool cleaning_ = false;
+    CleanReport pendingCleanReport_{};
     std::thread cleanThread_;
     std::chrono::steady_clock::time_point lastAutoCleanTime_{};
     bool hasAutoCleanedOnce_ = false;
 
     HICON trayIcon_ = nullptr;
-    int lastTrayPct_ = -1;
+    int lastTrayRam_ = -1;
+    int lastTrayCpu_ = -1;
+    int lastTrayDisk_ = -1;
+    ULONGLONG lastTrayShowTick_ = 0;
     bool trayAdded_ = false;
     UINT taskbarCreatedMsg_ = 0;
 };

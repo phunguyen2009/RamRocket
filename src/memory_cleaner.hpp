@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 Nguyen Hoang Phu
+
 #pragma once
 
 #include <cstdint>
@@ -14,16 +17,10 @@ struct CleanOptions {
 struct CleanReport {
     bool isElevated = false;
     int trimmedProcessCount = 0;
-    bool ntWorkingSetRan = false;
+    bool ntWorkingSetEmptied = false;
     bool ntStandbyPurged = false;
-    bool ntModifiedFlushed = false;
 
-    std::uint64_t beforeInUseBytes = 0;
-    std::uint64_t afterInUseBytes = 0;
     std::uint64_t freedInUseBytes = 0;
-
-    std::uint64_t beforeCacheBytes = 0;
-    std::uint64_t afterCacheBytes = 0;
     std::uint64_t freedCacheBytes = 0;
 
     int beforeRamPct = 0;

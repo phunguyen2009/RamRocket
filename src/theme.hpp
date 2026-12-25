@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 Nguyen Hoang Phu
+
 #pragma once
 
 #include <cstdint>
@@ -29,8 +32,6 @@ struct ColorArgb {
 struct Theme {
     std::string id = "obsidian-glass";
     std::wstring name = L"Obsidian Glass";
-    std::wstring author = L"RamRocket";
-    std::wstring description = L"Deep translucent obsidian capsule with indigo accents";
 
     LayoutStyle layout = LayoutStyle::Capsule;
     CleanIconStyle cleanIcon = CleanIconStyle::Spark;

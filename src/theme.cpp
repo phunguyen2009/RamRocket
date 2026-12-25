@@ -1,28 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 Nguyen Hoang Phu
+
 #include "theme.hpp"
 #include "config.hpp"
 
-#include <windows.h>
-
 #include <algorithm>
-#include <cctype>
+#include <cmath>
 #include <cstdlib>
 
 namespace ramrocket {
 
 namespace {
-
-std::string TrimStr(const std::string& s) {
-    const auto a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) return {};
-    const auto b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
-
-std::string ToLowerAscii(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return s;
-}
 
 std::wstring Utf8ToWide(const std::string& s) {
     if (s.empty()) return {};
@@ -58,44 +46,17 @@ bool ParseByteHex(const std::string& s, std::size_t idx, std::uint8_t& out) {
     return true;
 }
 
-bool ParseBoolVal(const std::string& v, bool fallback) {
-    const std::string lo = ToLowerAscii(v);
-    if (lo == "1" || lo == "true" || lo == "yes" || lo == "on") return true;
-    if (lo == "0" || lo == "false" || lo == "no" || lo == "off") return false;
-    return fallback;
-}
-
 float ParseFloatVal(const std::string& v, float fallback) {
     char* end = nullptr;
     const float parsed = std::strtof(v.c_str(), &end);
-    if (end == v.c_str() || (end && *end != '\0')) return fallback;
+    if (end == v.c_str() || (end && *end != '\0') || !std::isfinite(parsed)) return fallback;
     return parsed;
-}
-
-std::string ReadSmallFile(const std::wstring& path) {
-    HANDLE hFile = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (hFile == INVALID_HANDLE_VALUE) return {};
-
-    LARGE_INTEGER sz{};
-    std::string data;
-    if (GetFileSizeEx(hFile, &sz) && sz.QuadPart > 0 && sz.QuadPart <= 131072) {
-        data.resize(static_cast<std::size_t>(sz.QuadPart));
-        DWORD readBytes = 0;
-        if (ReadFile(hFile, data.data(), static_cast<DWORD>(data.size()), &readBytes, nullptr)) {
-            data.resize(readBytes);
-        } else {
-            data.clear();
-        }
-    }
-    CloseHandle(hFile);
-    return data;
 }
 
 } // namespace
 
 bool ParseHexColor(const std::string& hex, ColorArgb& out) {
-    std::string s = TrimStr(hex);
+    std::string s = TrimAscii(hex);
     if (!s.empty() && s[0] == '#') s.erase(0, 1);
 
     if (s.size() == 6) {
@@ -138,27 +99,17 @@ Theme ParseThemeText(const std::string& id, const std::string& content) {
                                : content.substr(pos, next - pos);
         pos = (next == std::string::npos) ? (content.size() + 1) : (next + 1);
 
-        // Strip UTF-8 BOM if present on first line
-        if (line.size() >= 3 && static_cast<unsigned char>(line[0]) == 0xEF &&
-            static_cast<unsigned char>(line[1]) == 0xBB &&
-            static_cast<unsigned char>(line[2]) == 0xBF) {
-            line.erase(0, 3);
-        }
-
-        line = TrimStr(line);
+        StripUtf8Bom(line);
+        line = TrimAscii(line);
         if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[') continue;
         const auto eq = line.find('=');
         if (eq == std::string::npos) continue;
 
-        const std::string key = ToLowerAscii(TrimStr(line.substr(0, eq)));
-        const std::string val = TrimStr(line.substr(eq + 1));
+        const std::string key = ToLowerAscii(TrimAscii(line.substr(0, eq)));
+        const std::string val = TrimAscii(line.substr(eq + 1));
 
         if (key == "name" && !val.empty()) {
             t.name = Utf8ToWide(val);
-        } else if (key == "author" && !val.empty()) {
-            t.author = Utf8ToWide(val);
-        } else if (key == "description") {
-            t.description = Utf8ToWide(val);
         } else if (key == "layout_style") {
             const std::string lo = ToLowerAscii(val);
             if (lo == "compact") t.layout = LayoutStyle::Compact;
@@ -173,9 +124,9 @@ Theme ParseThemeText(const std::string& id, const std::string& content) {
         } else if (key == "clean_position") {
             t.cleanOnRight = (ToLowerAscii(val) == "right");
         } else if (key == "show_progress_bars") {
-            t.showProgressBars = ParseBoolVal(val, t.showProgressBars);
+            t.showProgressBars = ParseBoolAscii(val, t.showProgressBars);
         } else if (key == "show_dividers") {
-            t.showDividers = ParseBoolVal(val, t.showDividers);
+            t.showDividers = ParseBoolAscii(val, t.showDividers);
         } else if (key == "corner_radius") {
             t.cornerRadius = std::clamp(ParseFloatVal(val, t.cornerRadius), 0.0f, 22.0f);
         } else if (key == "border_width") {
@@ -183,7 +134,7 @@ Theme ParseThemeText(const std::string& id, const std::string& content) {
         } else if (key == "font_family" && !val.empty()) {
             t.fontFamily = Utf8ToWide(val);
         } else if (key == "bold_values") {
-            t.boldValues = ParseBoolVal(val, t.boldValues);
+            t.boldValues = ParseBoolAscii(val, t.boldValues);
         } else if (key == "bg_top") {
             ParseHexColor(val, t.bgTop);
         } else if (key == "bg_bottom") {
@@ -225,10 +176,8 @@ Theme ParseThemeText(const std::string& id, const std::string& content) {
 }
 
 std::wstring GetThemesDirectoryPath() {
-    std::wstring exe = GetExecutablePath();
-    const auto slash = exe.find_last_of(L"\\/");
-    if (slash == std::wstring::npos) return L"themes";
-    return exe.substr(0, slash + 1) + L"themes";
+    const std::wstring dir = GetExecutableDir();
+    return dir.empty() ? L"themes" : (dir + L"themes");
 }
 
 std::vector<Theme> LoadAllThemes() {
@@ -245,7 +194,7 @@ std::vector<Theme> LoadAllThemes() {
             if (filename.size() <= 4) continue;
             std::wstring stem = filename.substr(0, filename.size() - 4);
             std::string id = ToLowerAscii(WideToUtf8(stem));
-            std::string content = ReadSmallFile(dir + L"\\" + filename);
+            std::string content = ReadSmallFile(dir + L"\\" + filename, 131072);
             if (!content.empty()) {
                 list.push_back(ParseThemeText(id, content));
             }

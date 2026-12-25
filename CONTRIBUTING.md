@@ -14,3 +14,4 @@ RamRocket is intentionally built to stay **tiny, honest, and dependency-free**:
 2. For custom skins, see [themes/README.md](themes/README.md) and drop your tested `.ini` file inside `themes/`.
 3. Keep changes focused and test both the build (`.\build.ps1`) and runtime behavior on Windows 10/11 x64.
 4. Open a Pull Request describing what changed, why it matters, and how you tested it.
+5. By contributing, you agree that your contributions will be licensed under the [GNU General Public License v2.0](LICENSE) (`GPL-2.0-only`).

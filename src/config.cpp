@@ -1,9 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 Nguyen Hoang Phu
+
 #include "config.hpp"
 
-#include <windows.h>
-
 #include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <climits>
 #include <cstdlib>
+#include <cwchar>
 
 namespace ramrocket {
 
@@ -12,6 +17,59 @@ namespace {
 constexpr wchar_t kRunKeyPath[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr wchar_t kRunValueName[] = L"RamRocket";
 
+std::wstring GetFallbackConfigFilePath() {
+    DWORD needed = GetEnvironmentVariableW(L"APPDATA", nullptr, 0);
+    if (needed <= 1) return {};
+    std::wstring dir(static_cast<std::size_t>(needed - 1), L'\0');
+    const DWORD written = GetEnvironmentVariableW(L"APPDATA", dir.data(), needed);
+    if (written == 0 || written >= needed) return {};
+    dir.resize(written);
+    if (!dir.empty() && dir.back() != L'\\' && dir.back() != L'/') {
+        dir += L'\\';
+    }
+    dir += L"RamRocket";
+    return dir + L"\\config.ini";
+}
+
+bool AtomicWriteTextFile(const std::wstring& path, const std::string& content, DWORD* outError = nullptr) {
+    const std::wstring tmpPath = path + L".tmp";
+    HANDLE rawFile = CreateFileW(tmpPath.c_str(), GENERIC_WRITE, 0, nullptr,
+                                 CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (rawFile == INVALID_HANDLE_VALUE) {
+        if (outError) *outError = GetLastError();
+        return false;
+    }
+
+    DWORD written = 0;
+    BOOL ok = FALSE;
+    {
+        ScopedHandle hFile{rawFile};
+        ok = WriteFile(hFile.h, content.data(), static_cast<DWORD>(content.size()), &written, nullptr);
+        if (!ok && outError) *outError = GetLastError();
+    }
+
+    if (!ok || written != content.size()) {
+        DeleteFileW(tmpPath.c_str());
+        return false;
+    }
+
+    if (!MoveFileExW(tmpPath.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        if (outError) *outError = GetLastError();
+        DeleteFileW(tmpPath.c_str());
+        return false;
+    }
+    return true;
+}
+
+std::wstring StripQuotesAndSpaces(const std::wstring& s) {
+    const auto start = s.find_first_not_of(L" \t\r\n\"");
+    if (start == std::wstring::npos) return {};
+    const auto end = s.find_last_not_of(L" \t\r\n\"");
+    return s.substr(start, end - start + 1);
+}
+
+} // namespace
+
 std::string TrimAscii(const std::string& s) {
     const auto start = s.find_first_not_of(" \t\r\n");
     if (start == std::string::npos) return {};
@@ -19,20 +77,58 @@ std::string TrimAscii(const std::string& s) {
     return s.substr(start, end - start + 1);
 }
 
-bool ParseBool(const std::string& v, bool fallback) {
-    if (v == "1" || v == "true" || v == "TRUE" || v == "yes") return true;
-    if (v == "0" || v == "false" || v == "FALSE" || v == "no") return false;
+std::string ToLowerAscii(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+void StripUtf8Bom(std::string& line) {
+    if (line.size() >= 3 &&
+        static_cast<unsigned char>(line[0]) == 0xEF &&
+        static_cast<unsigned char>(line[1]) == 0xBB &&
+        static_cast<unsigned char>(line[2]) == 0xBF) {
+        line.erase(0, 3);
+    }
+}
+
+bool ParseBoolAscii(const std::string& v, bool fallback) {
+    const std::string lo = ToLowerAscii(v);
+    if (lo == "1" || lo == "true" || lo == "yes" || lo == "on") return true;
+    if (lo == "0" || lo == "false" || lo == "no" || lo == "off") return false;
     return fallback;
 }
 
-int ParseInt(const std::string& v, int fallback) {
+bool TryParseInt(const std::string& v, int& out) {
+    if (v.empty()) return false;
+    errno = 0;
     char* end = nullptr;
     const long parsed = std::strtol(v.c_str(), &end, 10);
-    if (end == v.c_str() || (end && *end != '\0')) return fallback;
-    return static_cast<int>(parsed);
+    if (errno == ERANGE || end == v.c_str() || (end && *end != '\0')) return false;
+    if (parsed < INT_MIN || parsed > INT_MAX) return false;
+    out = static_cast<int>(parsed);
+    return true;
 }
 
-} // namespace
+std::string ReadSmallFile(const std::wstring& path, std::uint64_t maxBytes) {
+    ScopedHandle hFile{CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+    if (!hFile.h || hFile.h == INVALID_HANDLE_VALUE) return {};
+
+    LARGE_INTEGER sz{};
+    std::string data;
+    if (GetFileSizeEx(hFile.h, &sz) && sz.QuadPart > 0 &&
+        static_cast<std::uint64_t>(sz.QuadPart) <= maxBytes) {
+        data.resize(static_cast<std::size_t>(sz.QuadPart));
+        DWORD readBytes = 0;
+        if (ReadFile(hFile.h, data.data(), static_cast<DWORD>(data.size()), &readBytes, nullptr)) {
+            data.resize(readBytes);
+        } else {
+            data.clear();
+        }
+    }
+    return data;
+}
 
 std::wstring GetExecutablePath() {
     std::wstring buf(MAX_PATH, L'\0');
@@ -47,11 +143,15 @@ std::wstring GetExecutablePath() {
     }
 }
 
-std::wstring GetConfigFilePath() {
+std::wstring GetExecutableDir() {
     std::wstring exe = GetExecutablePath();
     const auto slash = exe.find_last_of(L"\\/");
-    if (slash == std::wstring::npos) return L"config.ini";
-    return exe.substr(0, slash + 1) + L"config.ini";
+    if (slash == std::wstring::npos) return {};
+    return exe.substr(0, slash + 1);
+}
+
+std::wstring GetConfigFilePath() {
+    return GetExecutableDir() + L"config.ini";
 }
 
 AppConfig ParseConfigText(const std::string& content) {
@@ -67,38 +167,52 @@ AppConfig ParseConfigText(const std::string& content) {
                                : content.substr(pos, next - pos);
         pos = (next == std::string::npos) ? (content.size() + 1) : (next + 1);
 
+        StripUtf8Bom(line);
         line = TrimAscii(line);
         if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[') continue;
         const auto eq = line.find('=');
         if (eq == std::string::npos) continue;
 
-        const std::string key = TrimAscii(line.substr(0, eq));
+        const std::string key = ToLowerAscii(TrimAscii(line.substr(0, eq)));
         const std::string val = TrimAscii(line.substr(eq + 1));
 
+        int parsedInt = 0;
         if (key == "pill_x") {
-            cfg.pillX = ParseInt(val, 0);
-            sawX = true;
+            if (TryParseInt(val, parsedInt)) {
+                cfg.pillX = parsedInt;
+                sawX = true;
+            }
         } else if (key == "pill_y") {
-            cfg.pillY = ParseInt(val, 0);
-            sawY = true;
+            if (TryParseInt(val, parsedInt)) {
+                cfg.pillY = parsedInt;
+                sawY = true;
+            }
         } else if (key == "theme" && !val.empty()) {
             cfg.themeId = val;
         } else if (key == "always_on_top") {
-            cfg.alwaysOnTop = ParseBool(val, cfg.alwaysOnTop);
+            cfg.alwaysOnTop = ParseBoolAscii(val, cfg.alwaysOnTop);
         } else if (key == "lock_position") {
-            cfg.lockPosition = ParseBool(val, cfg.lockPosition);
+            cfg.lockPosition = ParseBoolAscii(val, cfg.lockPosition);
         } else if (key == "opacity_pct") {
-            cfg.opacityPct = std::clamp(ParseInt(val, 100), 40, 100);
+            if (TryParseInt(val, parsedInt)) {
+                cfg.opacityPct = std::clamp(parsedInt, 40, 100);
+            }
+        } else if (key == "scale_pct") {
+            if (TryParseInt(val, parsedInt)) {
+                cfg.scalePct = std::clamp(parsedInt, 65, 200);
+            }
         } else if (key == "trim_working_sets") {
-            cfg.trimWorkingSets = ParseBool(val, cfg.trimWorkingSets);
+            cfg.trimWorkingSets = ParseBoolAscii(val, cfg.trimWorkingSets);
         } else if (key == "purge_standby_list") {
-            cfg.purgeStandbyList = ParseBool(val, cfg.purgeStandbyList);
+            cfg.purgeStandbyList = ParseBoolAscii(val, cfg.purgeStandbyList);
         } else if (key == "flush_modified_list") {
-            cfg.flushModifiedList = ParseBool(val, cfg.flushModifiedList);
+            cfg.flushModifiedList = ParseBoolAscii(val, cfg.flushModifiedList);
         } else if (key == "auto_clean_enabled") {
-            cfg.autoCleanEnabled = ParseBool(val, cfg.autoCleanEnabled);
+            cfg.autoCleanEnabled = ParseBoolAscii(val, cfg.autoCleanEnabled);
         } else if (key == "auto_clean_threshold_pct") {
-            cfg.autoCleanThresholdPct = std::clamp(ParseInt(val, 85), 50, 98);
+            if (TryParseInt(val, parsedInt)) {
+                cfg.autoCleanThresholdPct = std::clamp(parsedInt, 50, 98);
+            }
         }
     }
 
@@ -118,6 +232,7 @@ std::string SerializeConfigText(const AppConfig& cfg) {
     out += std::string("always_on_top=") + (cfg.alwaysOnTop ? "1\n" : "0\n");
     out += std::string("lock_position=") + (cfg.lockPosition ? "1\n" : "0\n");
     out += "opacity_pct=" + std::to_string(std::clamp(cfg.opacityPct, 40, 100)) + "\n";
+    out += "scale_pct=" + std::to_string(std::clamp(cfg.scalePct, 65, 200)) + "\n";
     out += std::string("trim_working_sets=") + (cfg.trimWorkingSets ? "1\n" : "0\n");
     out += std::string("purge_standby_list=") + (cfg.purgeStandbyList ? "1\n" : "0\n");
     out += std::string("flush_modified_list=") + (cfg.flushModifiedList ? "1\n" : "0\n");
@@ -127,40 +242,33 @@ std::string SerializeConfigText(const AppConfig& cfg) {
 }
 
 AppConfig LoadConfig() {
-    const std::wstring path = GetConfigFilePath();
-    HANDLE hFile = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (hFile == INVALID_HANDLE_VALUE) {
-        return AppConfig{};
-    }
-
-    LARGE_INTEGER sz{};
-    std::string content;
-    if (GetFileSizeEx(hFile, &sz) && sz.QuadPart > 0 && sz.QuadPart <= 65536) {
-        content.resize(static_cast<std::size_t>(sz.QuadPart));
-        DWORD readBytes = 0;
-        if (ReadFile(hFile, content.data(), static_cast<DWORD>(content.size()), &readBytes, nullptr)) {
-            content.resize(readBytes);
-        } else {
-            content.clear();
+    std::string content = ReadSmallFile(GetConfigFilePath(), 65536);
+    if (content.empty()) {
+        const std::wstring fallback = GetFallbackConfigFilePath();
+        if (!fallback.empty()) {
+            content = ReadSmallFile(fallback, 65536);
         }
     }
-    CloseHandle(hFile);
     return ParseConfigText(content);
 }
 
 bool SaveConfig(const AppConfig& cfg) {
-    const std::wstring path = GetConfigFilePath();
     const std::string content = SerializeConfigText(cfg);
-    HANDLE hFile = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
-                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (hFile == INVALID_HANDLE_VALUE) {
-        return false;
+    DWORD err = ERROR_SUCCESS;
+    if (AtomicWriteTextFile(GetConfigFilePath(), content, &err)) {
+        return true;
     }
-    DWORD written = 0;
-    const BOOL ok = WriteFile(hFile, content.data(), static_cast<DWORD>(content.size()), &written, nullptr);
-    CloseHandle(hFile);
-    return ok != FALSE && written == content.size();
+    if (err == ERROR_ACCESS_DENIED || err == ERROR_WRITE_PROTECT) {
+        const std::wstring fallback = GetFallbackConfigFilePath();
+        if (!fallback.empty()) {
+            const auto slash = fallback.find_last_of(L"\\/");
+            if (slash != std::wstring::npos) {
+                CreateDirectoryW(fallback.substr(0, slash).c_str(), nullptr);
+            }
+            return AtomicWriteTextFile(fallback, content);
+        }
+    }
+    return false;
 }
 
 bool IsStartupEnabled() {
@@ -170,9 +278,23 @@ bool IsStartupEnabled() {
     }
     DWORD type = 0;
     DWORD size = 0;
-    const LSTATUS st = RegQueryValueExW(hKey, kRunValueName, nullptr, &type, nullptr, &size);
+    LSTATUS st = RegQueryValueExW(hKey, kRunValueName, nullptr, &type, nullptr, &size);
+    if (st != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ) || size <= sizeof(wchar_t)) {
+        RegCloseKey(hKey);
+        return false;
+    }
+
+    std::wstring value(size / sizeof(wchar_t), L'\0');
+    st = RegQueryValueExW(hKey, kRunValueName, nullptr, &type,
+                          reinterpret_cast<BYTE*>(value.data()), &size);
     RegCloseKey(hKey);
-    return st == ERROR_SUCCESS && (type == REG_SZ || type == REG_EXPAND_SZ) && size > sizeof(wchar_t);
+    if (st != ERROR_SUCCESS) return false;
+
+    while (!value.empty() && value.back() == L'\0') value.pop_back();
+    const std::wstring storedPath = StripQuotesAndSpaces(value);
+    const std::wstring exePath = GetExecutablePath();
+    if (storedPath.empty() || exePath.empty()) return false;
+    return _wcsicmp(storedPath.c_str(), exePath.c_str()) == 0;
 }
 
 bool SetStartupEnabled(bool enable) {

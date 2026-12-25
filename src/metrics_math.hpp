@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 Nguyen Hoang Phu
+
 #pragma once
 
 #include <algorithm>
@@ -101,13 +104,24 @@ inline ClampedPosition ClampPillToWorkArea(
         else if (std::abs(y - maxY) <= snapDistance) y = maxY;
     }
 
-    const bool canOpenAbove = (y - panelNeededH) >= workTop;
-    const bool canOpenBelow = (y + pillH + panelNeededH) <= workBottom;
+    const int spaceAbove = y - workTop;
+    const int spaceBelow = workBottom - (y + pillH);
+    const bool canOpenAbove = spaceAbove >= panelNeededH;
+    const bool canOpenBelow = spaceBelow >= panelNeededH;
     bool openBelow = false;
     if (!canOpenAbove && canOpenBelow) {
         openBelow = true;
+    } else if (!canOpenAbove && !canOpenBelow) {
+        openBelow = (spaceBelow > spaceAbove);
     }
     return {x, y, openBelow};
+}
+
+inline int ClampWindowYToWorkArea(
+    int pillY, int pillOffsetY, int winH, int workTop, int workBottom) {
+    const int desiredY = pillY - pillOffsetY;
+    const int maxY = (std::max)(workTop, workBottom - winH);
+    return std::clamp(desiredY, workTop, maxY);
 }
 
 } // namespace ramrocket

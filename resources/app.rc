@@ -20,6 +20,7 @@ BEGIN
             VALUE "FileDescription", "RamRocket Lightweight System Monitor"
             VALUE "FileVersion", "1.0.0.0"
             VALUE "InternalName", "RamRocket"
+            VALUE "LegalCopyright", "Copyright (c) 2026 Nguyen Hoang Phu (GPL-2.0-only)"
             VALUE "OriginalFilename", "RamRocket.exe"
             VALUE "ProductName", "RamRocket"
             VALUE "ProductVersion", "1.0.0.0"

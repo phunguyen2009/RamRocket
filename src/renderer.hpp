@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 Nguyen Hoang Phu
+
 #pragma once
 
 #include "config.hpp"
@@ -7,6 +10,10 @@
 #include "theme.hpp"
 
 #include <windows.h>
+
+#include <cstdint>
+#include <string>
+#include <vector>
 
 namespace ramrocket {
 
@@ -24,6 +31,9 @@ enum class HitZone {
     ToastClose,
     ThemePrev,
     ThemeNext,
+    SizeDecrease,
+    SizeReset,
+    SizeIncrease,
     ToggleWorkingSet,
     ToggleStandby,
     ToggleModified,
@@ -36,7 +46,6 @@ enum class HitZone {
 struct WidgetLayout {
     float scale = 1.0f;
     PanelMode mode = PanelMode::Collapsed;
-    LayoutStyle layoutStyle = LayoutStyle::Capsule;
     bool openBelow = false;
 
     int winW = 0;
@@ -55,6 +64,16 @@ struct WidgetLayout {
     RectI themeNextRect{};
     RectI themeBarRect{};
 
+    RectI sizeBarRect{};
+    RectI sizeDecRect{};
+    RectI sizeResetRect{};
+    RectI sizeIncRect{};
+
+    int drawerMemY = 0;
+    int drawerDivY1 = 0;
+    int drawerTopProcsY = 0;
+    int drawerDivY2 = 0;
+
     RectI chkWorkingSetRect{};
     RectI chkStandbyRect{};
     RectI chkModifiedRect{};
@@ -70,11 +89,9 @@ struct RenderState {
     AppConfig config{};
     Theme theme{};
     CleanReport lastClean{};
-    bool hasLastClean = false;
     bool isElevated = false;
     bool isCleaning = false;
     int animFrame = 0;
-    int themeCount = 1;
     HitZone hovered = HitZone::None;
 };
 
@@ -92,11 +109,27 @@ public:
     bool IsInitialized() const { return gdiplusReady_; }
     bool RenderToLayeredWindow(HWND hwnd, int winScreenX, int winScreenY,
                                const WidgetLayout& layout, const RenderState& state);
-    bool RenderToPngFile(const wchar_t* pngPath, const WidgetLayout& layout,
-                         const RenderState& state, ColorArgb backdropColor);
     HICON CreateTrayIcon(int ramPercent, const Theme& theme) const;
 
 private:
+    struct CachedFonts {
+        std::wstring requestedFamily;
+        std::wstring resolvedFamily;
+        int dpiKey = 0;
+        bool boldValues = true;
+
+        HFONT tiny = nullptr;
+        HFONT label = nullptr;
+        HFONT body = nullptr;
+        HFONT bodySemi = nullptr;
+        HFONT compactVal = nullptr;
+        HFONT val = nullptr;
+        HFONT big = nullptr;
+
+        void Release();
+        void Ensure(const std::wstring& requested, float scale, bool bold);
+    };
+
     void EnsureBackBuffer(int width, int height);
     void ReleaseBackBuffer();
 
@@ -109,6 +142,9 @@ private:
     void* dibBits_ = nullptr;
     int bufW_ = 0;
     int bufH_ = 0;
+
+    CachedFonts fonts_{};
+    std::vector<std::uint32_t> clearTypeScratch_;
 };
 
 } // namespace ramrocket
