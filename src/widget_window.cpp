@@ -38,6 +38,7 @@ constexpr UINT kCmdToggleFollowTheme = 2012;
 constexpr UINT kCmdToggleAutoHideFs = 2013;
 constexpr UINT kCmdToggleClickThrough = 2014;
 constexpr UINT kCmdToggleSkipForeground = 2015;
+constexpr UINT kCmdCheckUpdates = 2016;
 
 constexpr UINT kCmdOpacity100 = 2100;
 constexpr UINT kCmdOpacity90 = 2101;
@@ -132,6 +133,9 @@ WidgetWindow::~WidgetWindow() {
     StopThemeWatcher();
     if (cleanThread_.joinable()) {
         cleanThread_.join();
+    }
+    if (updateThread_.joinable()) {
+        updateThread_.join();
     }
     RemoveTrayIcon();
     if (trayIcon_) {
@@ -449,6 +453,10 @@ LRESULT WidgetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             OnProcessTrimFinished();
             return 0;
 
+        case WM_APP_UPDATE_DONE:
+            OnUpdateCheckFinished();
+            return 0;
+
         case WM_APP_THEMES_CHANGED:
             SetTimer(hwnd_, kTimerThemesDebounce, 200, nullptr);
             return 0;
@@ -470,6 +478,9 @@ LRESULT WidgetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             StopThemeWatcher();
             if (cleanThread_.joinable()) {
                 cleanThread_.join();
+            }
+            if (updateThread_.joinable()) {
+                updateThread_.join();
             }
             RemoveTrayIcon();
             PostQuitMessage(0);
@@ -882,6 +893,8 @@ void WidgetWindow::OnContextMenu(POINT screenPt) {
     }
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING | (checkingUpdates_ ? MF_GRAYED : 0), kCmdCheckUpdates,
+                checkingUpdates_ ? L"Checking for Updates..." : L"Check for Updates...");
     AppendMenuW(menu, MF_STRING, kCmdExit, L"Exit RamRocket");
 
     SetForegroundWindow(hwnd_);
@@ -994,6 +1007,61 @@ void WidgetWindow::OnProcessTrimFinished() {
     }
     SetTimer(hwnd_, kTimerProcFeedback, 3000, nullptr);
     RenderNow();
+}
+
+void WidgetWindow::TriggerUpdateCheck() {
+    if (checkingUpdates_) return;
+    if (updateThread_.joinable()) {
+        updateThread_.join();
+    }
+    checkingUpdates_ = true;
+    const Semver current{RAMROCKET_VER_MAJOR, RAMROCKET_VER_MINOR, RAMROCKET_VER_PATCH, true};
+    HWND targetHwnd = hwnd_;
+    updateThread_ = std::thread([this, current, targetHwnd]() {
+        pendingUpdateResult_ = CheckLatestGitHubRelease(current);
+        PostMessageW(targetHwnd, WM_APP_UPDATE_DONE, 0, 0);
+    });
+}
+
+void WidgetWindow::OnUpdateCheckFinished() {
+    if (updateThread_.joinable()) {
+        updateThread_.join();
+    }
+    checkingUpdates_ = false;
+    const UpdateCheckResult res = pendingUpdateResult_;
+
+    auto toWide = [](const std::string& s) -> std::wstring {
+        if (s.empty()) return {};
+        const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+        if (n <= 0) return {};
+        std::wstring out(static_cast<std::size_t>(n), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n);
+        return out;
+    };
+
+    wchar_t curVer[32]{};
+    std::swprintf(curVer, 32, L"v%d.%d.%d", RAMROCKET_VER_MAJOR, RAMROCKET_VER_MINOR, RAMROCKET_VER_PATCH);
+
+    if (!res.ok) {
+        const std::wstring msg = L"Could not check for updates.\n\n" + toWide(res.error);
+        MessageBoxW(hwnd_, msg.c_str(), L"RamRocket — Check for Updates", MB_OK | MB_ICONWARNING | MB_TOPMOST);
+        return;
+    }
+
+    if (res.hasUpdate && IsTrustedGitHubReleaseUrl(res.releaseUrl)) {
+        const std::wstring msg =
+            L"RamRocket " + toWide(res.latestTag) + L" is available (current: " + curVer +
+            L").\n\nOpen the GitHub Release page in your browser?";
+        const int ans = MessageBoxW(hwnd_, msg.c_str(), L"RamRocket — Update Available",
+                                    MB_YESNO | MB_ICONINFORMATION | MB_TOPMOST);
+        if (ans == IDYES) {
+            const std::wstring urlW = toWide(res.releaseUrl);
+            ShellExecuteW(hwnd_, L"open", urlW.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+    } else {
+        const std::wstring msg = L"You are running the latest version (" + std::wstring(curVer) + L").";
+        MessageBoxW(hwnd_, msg.c_str(), L"RamRocket — Up to Date", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+    }
 }
 
 void WidgetWindow::OnCommand(UINT cmdId) {
@@ -1192,6 +1260,10 @@ void WidgetWindow::OnCommand(UINT cmdId) {
             if (!state_.isElevated && RestartProcessElevated(hwnd_)) {
                 DestroyWindow(hwnd_);
             }
+            break;
+
+        case kCmdCheckUpdates:
+            TriggerUpdateCheck();
             break;
 
         case kCmdExit:

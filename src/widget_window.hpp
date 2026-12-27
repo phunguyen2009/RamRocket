@@ -5,6 +5,7 @@
 
 #include "config.hpp"
 #include "memory_cleaner.hpp"
+#include "platform_tasks.hpp"
 #include "renderer.hpp"
 #include "system_metrics.hpp"
 #include "theme.hpp"
@@ -23,6 +24,7 @@ constexpr UINT WM_APP_CLEAN_DONE = WM_APP + 2;
 constexpr UINT WM_APP_BRING_TO_FRONT = WM_APP + 3;
 constexpr UINT WM_APP_THEMES_CHANGED = WM_APP + 4;
 constexpr UINT WM_APP_PROC_TRIM_DONE = WM_APP + 5;
+constexpr UINT WM_APP_UPDATE_DONE = WM_APP + 6;
 
 class WidgetWindow {
 public:
@@ -68,6 +70,8 @@ private:
     void TriggerProcessTrim(const ProcessRamEntry& entry);
     void OnProcessTrimFinished();
     void ToggleExcludeProcess(const std::string& procKey);
+    void TriggerUpdateCheck();
+    void OnUpdateCheckFinished();
 
     void StartThemeWatcher();
     void StopThemeWatcher();
@@ -112,6 +116,9 @@ private:
     CleanReport pendingCleanReport_{};
     std::wstring pendingProcTrimName_;
     std::thread cleanThread_;
+    bool checkingUpdates_ = false;
+    UpdateCheckResult pendingUpdateResult_{};
+    std::thread updateThread_;
     HANDLE themeWatchStopEvent_ = nullptr;
     std::thread themeWatchThread_;
     bool hotkeyRegistered_ = false;

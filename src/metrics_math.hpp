@@ -183,4 +183,64 @@ inline WheelStepResult AccumulateWheelSteps(int accum, int delta, int wheelDelta
     return {steps, accum};
 }
 
+struct Semver {
+    int major = 0;
+    int minor = 0;
+    int patch = 0;
+    bool valid = false;
+};
+
+inline Semver ParseSemver(const std::string& tag) {
+    Semver out{};
+    std::size_t i = 0;
+    while (i < tag.size() && (tag[i] == ' ' || tag[i] == '\t')) ++i;
+    if (i < tag.size() && (tag[i] == 'v' || tag[i] == 'V')) ++i;
+    auto readNum = [&](int& dest) -> bool {
+        if (i >= tag.size() || tag[i] < '0' || tag[i] > '9') return false;
+        long v = 0;
+        int digits = 0;
+        while (i < tag.size() && tag[i] >= '0' && tag[i] <= '9') {
+            if (++digits > 6) return false;
+            v = v * 10 + (tag[i] - '0');
+            ++i;
+        }
+        dest = static_cast<int>(v);
+        return true;
+    };
+    if (!readNum(out.major)) return {};
+    if (i >= tag.size() || tag[i] != '.') return {};
+    ++i;
+    if (!readNum(out.minor)) return {};
+    if (i < tag.size() && tag[i] == '.') {
+        ++i;
+        if (!readNum(out.patch)) return {};
+    }
+    if (i < tag.size() && tag[i] != '-' && tag[i] != '+' && tag[i] != ' ' && tag[i] != '\t') {
+        return {};
+    }
+    out.valid = true;
+    return out;
+}
+
+inline int CompareSemver(const Semver& a, const Semver& b) {
+    if (a.major != b.major) return (a.major > b.major) ? 1 : -1;
+    if (a.minor != b.minor) return (a.minor > b.minor) ? 1 : -1;
+    if (a.patch != b.patch) return (a.patch > b.patch) ? 1 : -1;
+    return 0;
+}
+
+inline bool IsTrustedGitHubReleaseUrl(const std::string& url) {
+    static constexpr const char kPrefix[] = "https://github.com/phunguyen2009/RamRocket/releases/";
+    constexpr std::size_t kPrefixLen = sizeof(kPrefix) - 1;
+    if (url.size() <= kPrefixLen || url.compare(0, kPrefixLen, kPrefix) != 0) {
+        return false;
+    }
+    for (unsigned char ch : url) {
+        if (ch <= 0x20 || ch == '"' || ch == '\'' || ch == '<' || ch == '>' || ch == '\\') {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace ramrocket

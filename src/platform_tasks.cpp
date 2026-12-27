@@ -7,8 +7,11 @@
 #include <objbase.h>
 #include <oleauto.h>
 #include <taskschd.h>
+#include <winhttp.h>
 
+#include <algorithm>
 #include <cwchar>
+#include <vector>
 
 namespace ramrocket {
 
@@ -262,6 +265,169 @@ bool SetElevatedStartupTaskEnabled(bool enable, const std::wstring& exePath) {
         empty.v,
         registered.Put());
     return SUCCEEDED(hr);
+}
+
+namespace {
+
+struct WinHttpHandle {
+    HINTERNET h = nullptr;
+    explicit WinHttpHandle(HINTERNET handle = nullptr) : h(handle) {}
+    ~WinHttpHandle() {
+        if (h) WinHttpCloseHandle(h);
+    }
+    WinHttpHandle(const WinHttpHandle&) = delete;
+    WinHttpHandle& operator=(const WinHttpHandle&) = delete;
+};
+
+bool ExtractJsonStringFieldAfter(const std::string& json, const char* fieldName,
+                                 std::size_t& searchPos, std::string& outVal) {
+    const std::string needle = std::string("\"") + fieldName + "\"";
+    while (searchPos < json.size()) {
+        const std::size_t kPos = json.find(needle, searchPos);
+        if (kPos == std::string::npos) return false;
+        std::size_t p = kPos + needle.size();
+        while (p < json.size() && (json[p] == ' ' || json[p] == '\t' || json[p] == '\r' || json[p] == '\n')) ++p;
+        if (p >= json.size() || json[p] != ':') {
+            searchPos = kPos + needle.size();
+            continue;
+        }
+        ++p;
+        while (p < json.size() && (json[p] == ' ' || json[p] == '\t' || json[p] == '\r' || json[p] == '\n')) ++p;
+        if (p >= json.size() || json[p] != '"') {
+            searchPos = p;
+            continue;
+        }
+        ++p;
+        std::string val;
+        bool closed = false;
+        while (p < json.size()) {
+            const char c = json[p++];
+            if (c == '\\' && p < json.size()) {
+                const char esc = json[p++];
+                if (esc == '"' || esc == '\\' || esc == '/') val.push_back(esc);
+                else if (esc == 'n') val.push_back('\n');
+                else if (esc == 'r') val.push_back('\r');
+                else if (esc == 't') val.push_back('\t');
+            } else if (c == '"') {
+                closed = true;
+                break;
+            } else {
+                val.push_back(c);
+            }
+        }
+        searchPos = p;
+        if (closed) {
+            outVal = std::move(val);
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+UpdateCheckResult ParseGitHubReleaseJson(const std::string& json, const Semver& currentVersion) {
+    UpdateCheckResult res{};
+    if (json.empty() || !currentVersion.valid) {
+        res.error = "Invalid release response.";
+        return res;
+    }
+
+    std::size_t tagPos = 0;
+    std::string tag;
+    if (!ExtractJsonStringFieldAfter(json, "tag_name", tagPos, tag)) {
+        res.error = "Missing tag_name in GitHub response.";
+        return res;
+    }
+    const Semver latest = ParseSemver(tag);
+    if (!latest.valid) {
+        res.error = "Unrecognized release version tag.";
+        return res;
+    }
+
+    std::size_t urlPos = 0;
+    std::string candidateUrl;
+    std::string trustedUrl;
+    while (ExtractJsonStringFieldAfter(json, "html_url", urlPos, candidateUrl)) {
+        if (IsTrustedGitHubReleaseUrl(candidateUrl)) {
+            trustedUrl = candidateUrl;
+            break;
+        }
+    }
+    if (trustedUrl.empty()) {
+        res.error = "Untrusted or missing release URL.";
+        return res;
+    }
+
+    res.ok = true;
+    res.latestTag = tag;
+    res.releaseUrl = trustedUrl;
+    res.hasUpdate = (CompareSemver(latest, currentVersion) > 0);
+    return res;
+}
+
+UpdateCheckResult CheckLatestGitHubRelease(const Semver& currentVersion) {
+    UpdateCheckResult res{};
+    WinHttpHandle session{WinHttpOpen(L"RamRocket-UpdateCheck",
+                                      WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                      WINHTTP_NO_PROXY_NAME,
+                                      WINHTTP_NO_PROXY_BYPASS, 0)};
+    if (!session.h) {
+        res.error = "WinHTTP initialization failed.";
+        return res;
+    }
+    WinHttpSetTimeouts(session.h, 5000, 5000, 5000, 5000);
+
+    WinHttpHandle connect{WinHttpConnect(session.h, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0)};
+    if (!connect.h) {
+        res.error = "Could not connect to api.github.com.";
+        return res;
+    }
+
+    WinHttpHandle request{WinHttpOpenRequest(
+        connect.h, L"GET", L"/repos/phunguyen2009/RamRocket/releases/latest",
+        nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)};
+    if (!request.h) {
+        res.error = "Could not create HTTPS request.";
+        return res;
+    }
+
+    static constexpr wchar_t kHeaders[] = L"Accept: application/vnd.github+json\r\n";
+    if (!WinHttpSendRequest(request.h, kHeaders, static_cast<DWORD>(-1),
+                            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(request.h, nullptr)) {
+        res.error = "Could not reach GitHub Releases.";
+        return res;
+    }
+
+    DWORD statusCode = 0;
+    DWORD statusSize = sizeof(statusCode);
+    if (!WinHttpQueryHeaders(request.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                             WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &statusSize,
+                             WINHTTP_NO_HEADER_INDEX) ||
+        statusCode != 200) {
+        res.error = "GitHub Releases returned HTTP " + std::to_string(statusCode) + ".";
+        return res;
+    }
+
+    constexpr std::size_t kMaxBytes = 65536;
+    std::string body;
+    body.reserve(4096);
+    for (;;) {
+        DWORD avail = 0;
+        if (!WinHttpQueryDataAvailable(request.h, &avail) || avail == 0) break;
+        const std::size_t toRead = (std::min)(static_cast<std::size_t>(avail), kMaxBytes - body.size());
+        if (toRead == 0) break;
+        std::vector<char> chunk(toRead);
+        DWORD readBytes = 0;
+        if (!WinHttpReadData(request.h, chunk.data(), static_cast<DWORD>(toRead), &readBytes) || readBytes == 0) {
+            break;
+        }
+        body.append(chunk.data(), readBytes);
+        if (body.size() >= kMaxBytes) break;
+    }
+
+    return ParseGitHubReleaseJson(body, currentVersion);
 }
 
 } // namespace ramrocket

@@ -88,6 +88,48 @@ void TestMetricsMath() {
     CHECK(n10k >= 15 && n10k <= 40);
     CHECK(n1m > n10k && n1m >= 50 && n1m <= 75);
     CHECK(n100m == 100);
+
+    // Semver parsing & comparison for manual update check
+    const Semver v141 = ParseSemver("v1.4.1");
+    const Semver v150 = ParseSemver("1.5.0");
+    const Semver v1100 = ParseSemver("v1.10.0");
+    const Semver v199 = ParseSemver("v1.9.9");
+    CHECK(v141.valid && v141.major == 1 && v141.minor == 4 && v141.patch == 1);
+    CHECK(v150.valid && CompareSemver(v150, v141) == 1);
+    CHECK(CompareSemver(v141, v150) == -1);
+    CHECK(CompareSemver(v150, ParseSemver("v1.5.0")) == 0);
+    CHECK(CompareSemver(v1100, v199) == 1);
+    CHECK(!ParseSemver("not-a-version").valid);
+
+    // Trusted GitHub Release URL allowlist & release JSON parsing
+    CHECK(IsTrustedGitHubReleaseUrl("https://github.com/phunguyen2009/RamRocket/releases/tag/v1.5.0"));
+    CHECK(!IsTrustedGitHubReleaseUrl("http://github.com/phunguyen2009/RamRocket/releases/tag/v1.5.0"));
+    CHECK(!IsTrustedGitHubReleaseUrl("https://evil.example/RamRocket/releases/tag/v1.5.0"));
+    CHECK(!IsTrustedGitHubReleaseUrl("javascript:alert(1)"));
+
+    const std::string fakeRelJson =
+        "{\"tag_name\":\"v1.6.0\",\"html_url\":\"https://github.com/phunguyen2009/RamRocket/releases/tag/v1.6.0\"}";
+    const UpdateCheckResult upAvail = ParseGitHubReleaseJson(fakeRelJson, v150);
+    CHECK(upAvail.ok && upAvail.hasUpdate && upAvail.latestTag == "v1.6.0");
+
+    const UpdateCheckResult upSame = ParseGitHubReleaseJson(
+        "{\"tag_name\":\"v1.5.0\",\"html_url\":\"https://github.com/phunguyen2009/RamRocket/releases/tag/v1.5.0\"}",
+        v150);
+    CHECK(upSame.ok && !upSame.hasUpdate);
+
+    const UpdateCheckResult upHostile = ParseGitHubReleaseJson(
+        "{\"tag_name\":\"v9.9.9\",\"html_url\":\"https://evil.example/malware.exe\"}",
+        v150);
+    CHECK(!upHostile.ok);
+
+    // Must ignore author.html_url appearing before the release html_url
+    const std::string authorFirstJson =
+        "{\"author\":{\"html_url\":\"https://github.com/phunguyen2009\"},"
+        "\"tag_name\":\"v1.6.0\","
+        "\"html_url\":\"https://github.com/phunguyen2009/RamRocket/releases/tag/v1.6.0\"}";
+    const UpdateCheckResult upAuthorFirst = ParseGitHubReleaseJson(authorFirstJson, v150);
+    CHECK(upAuthorFirst.ok && upAuthorFirst.hasUpdate &&
+          upAuthorFirst.releaseUrl == "https://github.com/phunguyen2009/RamRocket/releases/tag/v1.6.0");
 }
 
 void TestClampingAndMidScreenDrawer() {
