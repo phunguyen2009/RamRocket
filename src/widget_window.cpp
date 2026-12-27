@@ -34,6 +34,7 @@ constexpr UINT kCmdExit = 2010;
 constexpr UINT kCmdToggleHotkey = 2011;
 constexpr UINT kCmdToggleFollowTheme = 2012;
 constexpr UINT kCmdToggleAutoHideFs = 2013;
+constexpr UINT kCmdToggleClickThrough = 2014;
 
 constexpr UINT kCmdOpacity100 = 2100;
 constexpr UINT kCmdOpacity90 = 2101;
@@ -222,8 +223,9 @@ bool WidgetWindow::Create(HINSTANCE hInstance) {
     wc.lpszClassName = kWidgetWindowClass;
     RegisterClassExW(&wc);
 
-    const DWORD exStyle = WS_EX_LAYERED | WS_EX_TOOLWINDOW |
-                          (config_.alwaysOnTop ? WS_EX_TOPMOST : 0);
+    const DWORD exStyle = ApplyClickThroughExStyle(
+        WS_EX_LAYERED | WS_EX_TOOLWINDOW | (config_.alwaysOnTop ? WS_EX_TOPMOST : 0),
+        config_.clickThrough);
 
     hwnd_ = CreateWindowExW(
         exStyle,
@@ -798,6 +800,7 @@ void WidgetWindow::OnContextMenu(POINT screenPt) {
     AppendMenuW(menu, MF_STRING | (widgetVisible_ ? MF_CHECKED : 0), kCmdToggleVisible, L"Show Widget");
     AppendMenuW(menu, MF_STRING | (config_.alwaysOnTop ? MF_CHECKED : 0), kCmdToggleTopmost, L"Always on Top");
     AppendMenuW(menu, MF_STRING | (config_.autoHideFullscreen ? MF_CHECKED : 0), kCmdToggleAutoHideFs, L"Auto-hide in Fullscreen");
+    AppendMenuW(menu, MF_STRING | (config_.clickThrough ? MF_CHECKED : 0), kCmdToggleClickThrough, L"Click-through (Pass Mouse)");
     AppendMenuW(menu, MF_STRING | (config_.lockPosition ? MF_CHECKED : 0), kCmdToggleLockPos, L"Lock Position");
     AppendMenuW(menu, MF_STRING | (config_.hotkeyEnabled ? MF_CHECKED : 0), kCmdToggleHotkey, L"Global Hotkey (Ctrl+Alt+R)");
     AppendMenuW(menu, MF_STRING | (IsStartupEnabled() ? MF_CHECKED : 0), kCmdToggleStartup, L"Start with Windows");
@@ -866,6 +869,13 @@ void WidgetWindow::OnCommand(UINT cmdId) {
             config_.autoHideFullscreen = !config_.autoHideFullscreen;
             SaveConfig(config_);
             UpdateFullscreenAutoHide();
+            break;
+
+        case kCmdToggleClickThrough:
+            config_.clickThrough = !config_.clickThrough;
+            SaveConfig(config_);
+            ApplyClickThroughStyle();
+            UpdateTrayIcon(true);
             break;
 
         case kCmdSizeInc:
@@ -1141,7 +1151,10 @@ void WidgetWindow::InitTrayIcon() {
         hInstance_, MAKEINTRESOURCEW(kAppIconResId), IMAGE_ICON,
         GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR | LR_SHARED));
     nid.hIcon = trayIcon_ ? trayIcon_ : (fallbackIcon ? fallbackIcon : LoadIconW(nullptr, IDI_APPLICATION));
-    std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"RamRocket - RAM %d%% | CPU %d%% | Disk %d%%",
+    std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip),
+                  config_.clickThrough
+                      ? L"RamRocket [Click-through] - RAM %d%% | CPU %d%% | Disk %d%%"
+                      : L"RamRocket - RAM %d%% | CPU %d%% | Disk %d%%",
                   state_.snapshot.ramPercent, state_.snapshot.cpuPercent, state_.snapshot.diskPercent);
 
     if (Shell_NotifyIconW(NIM_ADD, &nid)) {
@@ -1165,7 +1178,10 @@ void WidgetWindow::UpdateTrayIcon(bool forceIconRefresh) {
     nid.uID = kTrayIconId;
     nid.uFlags = NIF_TIP;
 
-    std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"RamRocket - RAM %d%% | CPU %d%% | Disk %d%%",
+    std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip),
+                  config_.clickThrough
+                      ? L"RamRocket [Click-through] - RAM %d%% | CPU %d%% | Disk %d%%"
+                      : L"RamRocket - RAM %d%% | CPU %d%% | Disk %d%%",
                   ram, cpu, disk);
 
     if (forceIconRefresh || ram != lastTrayRam_) {
@@ -1198,6 +1214,30 @@ void WidgetWindow::ApplyTopmostStyle() {
     if (!hwnd_) return;
     SetWindowPos(hwnd_, config_.alwaysOnTop ? HWND_TOPMOST : HWND_NOTOPMOST,
                  0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+void WidgetWindow::ApplyClickThroughStyle() {
+    if (!hwnd_) return;
+    const LONG_PTR cur = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+    const DWORD next = ApplyClickThroughExStyle(static_cast<DWORD>(cur), config_.clickThrough);
+    if (static_cast<DWORD>(cur) != next) {
+        SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, static_cast<LONG_PTR>(next));
+        SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+    if (config_.clickThrough) {
+        if (dragging_) {
+            dragging_ = false;
+            ReleaseCapture();
+        }
+        trackingMouse_ = false;
+        state_.hovered = HitZone::None;
+        if (panelMode_ == PanelMode::Expanded) {
+            panelMode_ = PanelMode::Collapsed;
+            ClampPositionAndUpdateLayout();
+        }
+        RenderNow();
+    }
 }
 
 } // namespace ramrocket

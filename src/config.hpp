@@ -41,6 +41,7 @@ struct AppConfig {
     std::string darkThemeId = "obsidian-glass";
     std::string lightThemeId = "mica-daylight";
     bool autoHideFullscreen = false;
+    bool clickThrough = false;
 };
 
 std::string TrimAscii(const std::string& s);
@@ -61,6 +62,10 @@ std::string ChoosePreferredConfigText(bool portableWritable, const std::string& 
 std::string SelectThemeForSystemMode(const AppConfig& cfg, bool systemIsLight);
 bool ShouldAutoHideForNotificationState(int qunsState);
 bool IsSystemLightTheme();
+
+inline DWORD ApplyClickThroughExStyle(DWORD currentExStyle, bool enabled) {
+    return enabled ? (currentExStyle | WS_EX_TRANSPARENT) : (currentExStyle & ~static_cast<DWORD>(WS_EX_TRANSPARENT));
+}
 
 AppConfig LoadConfig();
 bool SaveConfig(const AppConfig& cfg);

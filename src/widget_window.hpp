@@ -73,6 +73,7 @@ private:
     void UpdateTrayIcon(bool forceIconRefresh = false);
     void RemoveTrayIcon();
     void ApplyTopmostStyle();
+    void ApplyClickThroughStyle();
 
     HWND hwnd_ = nullptr;
     HINSTANCE hInstance_ = nullptr;

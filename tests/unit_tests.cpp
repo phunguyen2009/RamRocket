@@ -115,7 +115,8 @@ void TestConfigParser() {
         "follow_system_theme=1\n"
         "dark_theme=Tokyo-Night\n"
         "light_theme=Paper-Ink\n"
-        "auto_hide_fullscreen=yes\n";
+        "auto_hide_fullscreen=yes\n"
+        "click_through=1\n";
     const AppConfig parsed = ParseConfigText(withBom);
     CHECK(parsed.hasSavedPosition);
     CHECK(parsed.pillX == 320);
@@ -132,6 +133,7 @@ void TestConfigParser() {
     CHECK(parsed.darkThemeId == "tokyo-night");
     CHECK(parsed.lightThemeId == "paper-ink");
     CHECK(parsed.autoHideFullscreen);
+    CHECK(parsed.clickThrough);
 
     // Round-trip serialization
     const AppConfig roundTrip = ParseConfigText(SerializeConfigText(parsed));
@@ -150,6 +152,16 @@ void TestConfigParser() {
     CHECK(roundTrip.darkThemeId == parsed.darkThemeId);
     CHECK(roundTrip.lightThemeId == parsed.lightThemeId);
     CHECK(roundTrip.autoHideFullscreen == parsed.autoHideFullscreen);
+    CHECK(roundTrip.clickThrough == parsed.clickThrough);
+
+    // Click-through WS_EX_TRANSPARENT style helper preserves all unrelated ex-style bits
+    const DWORD baseEx = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+    const DWORD withCt = ApplyClickThroughExStyle(baseEx, true);
+    CHECK((withCt & WS_EX_TRANSPARENT) != 0);
+    CHECK((withCt & baseEx) == baseEx);
+    const DWORD withoutCt = ApplyClickThroughExStyle(withCt, false);
+    CHECK((withoutCt & WS_EX_TRANSPARENT) == 0);
+    CHECK(withoutCt == baseEx);
 
     // System Light/Dark theme selection + empty fallbacks
     CHECK(SelectThemeForSystemMode(parsed, false) == "tokyo-night");

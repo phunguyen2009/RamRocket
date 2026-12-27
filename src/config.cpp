@@ -245,6 +245,8 @@ AppConfig ParseConfigText(const std::string& content) {
             cfg.lightThemeId = ToLowerAscii(val);
         } else if (key == "auto_hide_fullscreen") {
             cfg.autoHideFullscreen = ParseBoolAscii(val, cfg.autoHideFullscreen);
+        } else if (key == "click_through") {
+            cfg.clickThrough = ParseBoolAscii(val, cfg.clickThrough);
         }
     }
 
@@ -275,6 +277,7 @@ std::string SerializeConfigText(const AppConfig& cfg) {
     out += "dark_theme=" + (cfg.darkThemeId.empty() ? std::string("obsidian-glass") : cfg.darkThemeId) + "\n";
     out += "light_theme=" + (cfg.lightThemeId.empty() ? std::string("mica-daylight") : cfg.lightThemeId) + "\n";
     out += std::string("auto_hide_fullscreen=") + (cfg.autoHideFullscreen ? "1\n" : "0\n");
+    out += std::string("click_through=") + (cfg.clickThrough ? "1\n" : "0\n");
     return out;
 }
 
