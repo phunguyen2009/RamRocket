@@ -515,6 +515,73 @@ void TestLayoutAndHitTesting() {
     }
 }
 
+void TestDownscaleTextCrispness() {
+    using namespace ramrocket;
+
+    // 1. Legible font floor and anti-blobbing policy when scaled down (65%..80%)
+    const ScaledFontSpec s65 = ComputeScaledFontSpec(0.65f);
+    CHECK(s65.tinyPx >= 8);
+    CHECK(s65.labelPx >= 8);
+    CHECK(s65.bodyPx >= 9);
+    CHECK(s65.compactValPx >= 10);
+    CHECK(s65.valPx >= 12);
+    CHECK(s65.bigPx >= 17);
+    CHECK(s65.useSemiboldFaceForSmall);
+    CHECK(s65.downgradeSmallCustomBold);
+
+    const ScaledFontSpec s100 = ComputeScaledFontSpec(1.0f);
+    CHECK(s100.tinyPx == 10);
+    CHECK(s100.labelPx == 10);
+    CHECK(s100.bodyPx == 12);
+    CHECK(s100.compactValPx == 13);
+    CHECK(s100.valPx == 17);
+    CHECK(s100.bigPx == 25);
+    CHECK(!s100.useSemiboldFaceForSmall);
+
+    // 2. Luminance-mask compositing removes ClearType chromatic fringing & preserves exact PARGB
+    const std::uint32_t neutralDark = 0xFF141414u;
+    const ColorArgb white{255, 255, 255, 255};
+    CHECK(CompositeClearTypeMaskPixel(neutralDark, 0x00000000u, white, 1.0f) == neutralDark);
+
+    const std::uint32_t redFringeOut = CompositeClearTypeMaskPixel(neutralDark, 0x00FF2000u, white, 1.0f);
+    const int rR = static_cast<int>((redFringeOut >> 16) & 0xFFu);
+    const int rG = static_cast<int>((redFringeOut >> 8) & 0xFFu);
+    const int rB = static_cast<int>(redFringeOut & 0xFFu);
+    CHECK(rR == rG && rG == rB);
+    CHECK(rR > 0x14);
+
+    const std::uint32_t blueFringeOut = CompositeClearTypeMaskPixel(neutralDark, 0x000020FFu, white, 1.0f);
+    const int bR = static_cast<int>((blueFringeOut >> 16) & 0xFFu);
+    const int bG = static_cast<int>((blueFringeOut >> 8) & 0xFFu);
+    const int bB = static_cast<int>(blueFringeOut & 0xFFu);
+    CHECK(bR == bG && bG == bB);
+    CHECK(bR > 0x14);
+
+    // Translucent background + reduced opacity must preserve premultiplied invariant (rgb <= a)
+    const std::uint32_t semiBg = 0xC8101824u; // A=200, premultiplied dark blue
+    const std::uint32_t semiOut = CompositeClearTypeMaskPixel(semiBg, 0x00808080u, white, 0.65f);
+    const int sA = static_cast<int>((semiOut >> 24) & 0xFFu);
+    const int sR = static_cast<int>((semiOut >> 16) & 0xFFu);
+    const int sG = static_cast<int>((semiOut >> 8) & 0xFFu);
+    const int sB = static_cast<int>(semiOut & 0xFFu);
+    CHECK(sA >= 200 && sA <= 255);
+    CHECK(sR <= sA && sG <= sA && sB <= sA);
+
+    // Dark text on light background uses linear (non-bloated) coverage
+    const std::uint32_t whiteBg = 0xFFFFFFFFu;
+    const ColorArgb black{255, 0, 0, 0};
+    const std::uint32_t darkOnLight = CompositeClearTypeMaskPixel(whiteBg, 0x00808080u, black, 1.0f);
+    const int dlR = static_cast<int>((darkOnLight >> 16) & 0xFFu);
+    CHECK(dlR >= 125 && dlR <= 130);
+
+    // 3. Expanded drawer action chips give "Auto 85%" extra width over "Top" at 65% scale
+    const Theme t = MakeDefaultTheme();
+    const WidgetLayout l65 = ComputeWidgetLayout(0.65f, PanelMode::Expanded, false, t);
+    CHECK(l65.btnAutoCleanRect.w > l65.btnTopmostRect.w);
+    CHECK(l65.btnAdminRect.w >= l65.btnTopmostRect.w);
+    CHECK(l65.btnExitRect.x + l65.btnExitRect.w <= l65.panelRect.x + l65.panelRect.w);
+}
+
 void TestLiveSystemMetricsSmoke() {
     using namespace ramrocket;
 
@@ -552,6 +619,7 @@ int main() {
     TestConfigParser();
     TestThemeParser();
     TestLayoutAndHitTesting();
+    TestDownscaleTextCrispness();
     TestLiveSystemMetricsSmoke();
 
     if (gFailures > 0) {

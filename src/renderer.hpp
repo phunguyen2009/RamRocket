@@ -110,6 +110,21 @@ struct RenderState {
     std::wstring procFeedbackText;
 };
 
+struct ScaledFontSpec {
+    int tinyPx = 10;
+    int labelPx = 10;
+    int bodyPx = 12;
+    int compactValPx = 13;
+    int valPx = 17;
+    int bigPx = 25;
+    bool useSemiboldFaceForSmall = false;
+    bool downgradeSmallCustomBold = false;
+};
+
+ScaledFontSpec ComputeScaledFontSpec(float scale);
+std::uint32_t CompositeClearTypeMaskPixel(std::uint32_t dstPremul, std::uint32_t maskRgb,
+                                          ColorArgb fg, float alphaScale);
+
 WidgetLayout ComputeWidgetLayout(float dpiScale, PanelMode mode, bool openBelow, const Theme& theme);
 HitZone HitTestLayout(const WidgetLayout& layout, int x, int y);
 
@@ -147,6 +162,8 @@ private:
 
     void EnsureBackBuffer(int width, int height);
     void ReleaseBackBuffer();
+    void EnsureMaskBuffer(int width, int height);
+    void ReleaseMaskBuffer();
 
     ULONG_PTR gdiplusToken_ = 0;
     bool gdiplusReady_ = false;
@@ -158,8 +175,14 @@ private:
     int bufW_ = 0;
     int bufH_ = 0;
 
+    HDC maskDc_ = nullptr;
+    HBITMAP maskBmp_ = nullptr;
+    HBITMAP maskOldBmp_ = nullptr;
+    std::uint32_t* maskBits_ = nullptr;
+    int maskW_ = 0;
+    int maskH_ = 0;
+
     CachedFonts fonts_{};
-    std::vector<std::uint32_t> clearTypeScratch_;
 };
 
 } // namespace ramrocket

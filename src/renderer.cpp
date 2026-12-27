@@ -87,85 +87,70 @@ ColorArgb ValueTextColor(int pct, const Theme& t, bool isRam) {
     return t.textColor;
 }
 
+const std::array<std::uint8_t, 256>& BrightTextGammaLut() {
+    static const std::array<std::uint8_t, 256> lut = [] {
+        std::array<std::uint8_t, 256> t{};
+        t[0] = 0;
+        t[255] = 255;
+        for (int i = 1; i < 255; ++i) {
+            const float norm = static_cast<float>(i) / 255.0f;
+            t[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(
+                std::clamp(static_cast<int>(std::lround(std::pow(norm, 0.88f) * 255.0f)), 0, 255));
+        }
+        return t;
+    }();
+    return lut;
+}
+
 struct ClearTypeTarget {
-    HDC hdc = nullptr;
+    HDC maskDc = nullptr;
+    std::uint32_t* maskBits = nullptr;
+    int maskW = 0;
+    int maskH = 0;
     std::uint32_t* pixels = nullptr;
-    std::vector<std::uint32_t>* scratch = nullptr;
     int bufW = 0;
     int bufH = 0;
     float alphaScale = 1.0f;
 
     void Draw(HFONT hFont, ColorArgb color, const wchar_t* text, const RectI& rect, UINT alignFlags) const {
-        if (!hdc || !pixels || !scratch || !hFont || !text || text[0] == L'\0') return;
+        if (!maskDc || !maskBits || !pixels || !hFont || !text || text[0] == L'\0') return;
+        if (rect.w <= 0 || rect.h <= 0) return;
 
-        RECT rc{rect.x, rect.y, rect.x + rect.w, rect.y + rect.h};
-        const int x0 = (std::max)(0, static_cast<int>(rc.left));
-        const int y0 = (std::max)(0, static_cast<int>(rc.top));
-        const int x1 = (std::min)(bufW, static_cast<int>(rc.right));
-        const int y1 = (std::min)(bufH, static_cast<int>(rc.bottom));
-        if (x0 >= x1 || y0 >= y1) return;
+        // Vertical pad preserves DT_VCENTER while preventing ascender/descender clipping at small scales.
+        constexpr int kVPad = 3;
+        const int mw = (std::min)(rect.w, maskW);
+        const int mh = (std::min)(rect.h + kVPad * 2, maskH);
+        if (mw <= 0 || mh <= 0) return;
 
-        const int rw = x1 - x0;
-        const int rh = y1 - y0;
-        scratch->resize(static_cast<std::size_t>(rw) * static_cast<std::size_t>(rh));
-        std::uint32_t* before = scratch->data();
-        for (int y = 0; y < rh; ++y) {
-            std::memcpy(&before[static_cast<std::size_t>(y) * static_cast<std::size_t>(rw)],
-                        &pixels[(y0 + y) * bufW + x0],
-                        static_cast<std::size_t>(rw) * 4);
+        for (int y = 0; y < mh; ++y) {
+            std::memset(&maskBits[static_cast<std::size_t>(y) * static_cast<std::size_t>(maskW)],
+                        0, static_cast<std::size_t>(mw) * 4);
         }
 
-        // Premultiply text RGB by effective text alpha so layered alpha compositing stays exact.
-        const float fgAlphaF = std::clamp((static_cast<float>(color.a) / 255.0f) * alphaScale, 0.0f, 1.0f);
-        const BYTE fgR = static_cast<BYTE>(std::lround(static_cast<float>(color.r) * fgAlphaF));
-        const BYTE fgG = static_cast<BYTE>(std::lround(static_cast<float>(color.g) * fgAlphaF));
-        const BYTE fgB = static_cast<BYTE>(std::lround(static_cast<float>(color.b) * fgAlphaF));
-        const BYTE fgA = static_cast<BYTE>(std::lround(255.0f * fgAlphaF));
-
-        HFONT oldFont = static_cast<HFONT>(SelectObject(hdc, hFont));
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, RGB(fgR, fgG, fgB));
-        DrawTextW(hdc, text, -1, &rc, alignFlags | DT_NOPREFIX | DT_SINGLELINE);
-        SelectObject(hdc, oldFont);
+        RECT rc{0, 0, mw, mh};
+        HFONT oldFont = static_cast<HFONT>(SelectObject(maskDc, hFont));
+        SetBkMode(maskDc, TRANSPARENT);
+        SetTextColor(maskDc, RGB(255, 255, 255));
+        DrawTextW(maskDc, text, -1, &rc, alignFlags | DT_NOPREFIX | DT_SINGLELINE);
+        SelectObject(maskDc, oldFont);
         GdiFlush();
 
-        // Restore premultiplied alpha on ClearType-modified pixels (GDI zeroes top byte).
-        for (int y = 0; y < rh; ++y) {
-            std::uint32_t* row = &pixels[(y0 + y) * bufW + x0];
-            const std::uint32_t* prevRow = &before[static_cast<std::size_t>(y) * static_cast<std::size_t>(rw)];
-            for (int x = 0; x < rw; ++x) {
-                const std::uint32_t cur = row[x];
-                const std::uint32_t prev = prevRow[x];
-                if (cur != prev) {
-                    const int prevA = static_cast<int>(prev >> 24);
-                    const int prevR = static_cast<int>((prev >> 16) & 0xFF);
-                    const int prevG = static_cast<int>((prev >> 8) & 0xFF);
-                    const int prevB = static_cast<int>(prev & 0xFF);
+        const int dstBaseX = rect.x;
+        const int dstBaseY = rect.y - kVPad;
+        const int xStart = (std::max)(0, -dstBaseX);
+        const int yStart = (std::max)(0, -dstBaseY);
+        const int xEnd = (std::min)(mw, bufW - dstBaseX);
+        const int yEnd = (std::min)(mh, bufH - dstBaseY);
+        if (xStart >= xEnd || yStart >= yEnd) return;
 
-                    const int curR = static_cast<int>((cur >> 16) & 0xFF);
-                    const int curG = static_cast<int>((cur >> 8) & 0xFF);
-                    const int curB = static_cast<int>(cur & 0xFF);
-
-                    float cov = 0.0f;
-                    const int dr = std::abs(static_cast<int>(fgR) - prevR);
-                    const int dg = std::abs(static_cast<int>(fgG) - prevG);
-                    const int db = std::abs(static_cast<int>(fgB) - prevB);
-                    if (dr >= dg && dr >= db && dr > 4) {
-                        cov = static_cast<float>(std::abs(curR - prevR)) / static_cast<float>(dr);
-                    } else if (dg >= db && dg > 4) {
-                        cov = static_cast<float>(std::abs(curG - prevG)) / static_cast<float>(dg);
-                    } else if (db > 4) {
-                        cov = static_cast<float>(std::abs(curB - prevB)) / static_cast<float>(db);
-                    } else {
-                        cov = 1.0f;
-                    }
-                    cov = std::clamp(cov, 0.0f, 1.0f);
-
-                    const int blendedA = static_cast<int>(std::lround(
-                        static_cast<float>(prevA) + static_cast<float>(static_cast<int>(fgA) - prevA) * cov));
-                    const int maxRgb = (std::max)(curR, (std::max)(curG, curB));
-                    const int finalA = std::clamp((std::max)(blendedA, (std::max)(prevA, maxRgb)), 0, 255);
-                    row[x] = (static_cast<std::uint32_t>(finalA) << 24) | (cur & 0x00FFFFFFu);
+        for (int y = yStart; y < yEnd; ++y) {
+            const std::uint32_t* mRow = &maskBits[static_cast<std::size_t>(y) * static_cast<std::size_t>(maskW)];
+            std::uint32_t* dRow = &pixels[static_cast<std::size_t>(dstBaseY + y) * static_cast<std::size_t>(bufW)];
+            for (int x = xStart; x < xEnd; ++x) {
+                const std::uint32_t mp = mRow[x];
+                if ((mp & 0x00FFFFFFu) != 0u) {
+                    const std::size_t dx = static_cast<std::size_t>(dstBaseX + x);
+                    dRow[dx] = CompositeClearTypeMaskPixel(dRow[dx], mp, color, alphaScale);
                 }
             }
         }
@@ -941,10 +926,14 @@ void DrawPillTexts(const ClearTypeTarget& ct, const WidgetLayout& l, const Rende
                     {mr.x + lblW - S(2.0f, sc), mr.y, mr.w - lblW, mr.h}, DT_RIGHT | DT_VCENTER);
         } else {
             const bool isSpark = (t.metricStyle == MetricStyle::Sparkline);
-            const int lblY = mr.y + (isSpark ? S(1.0f, sc) : (hasBottomViz ? S(2.0f, sc) : S(4.0f, sc)));
-            const int lblH = S(11.0f, sc);
-            const int valY = mr.y + (isSpark ? S(10.0f, sc) : (hasBottomViz ? S(13.0f, sc) : S(16.0f, sc)));
-            const int valH = S(17.0f, sc);
+            const int lblH = (std::max)(9, S(11.0f, sc));
+            const int valH = (std::max)(13, S(17.0f, sc));
+            int lblY = mr.y + (isSpark ? 0 : (hasBottomViz ? S(2.0f, sc) : S(4.0f, sc)));
+            int valY = mr.y + (isSpark ? S(11.0f, sc) : (hasBottomViz ? S(13.0f, sc) : S(16.0f, sc)));
+            if (sc < 0.85f) {
+                lblY = mr.y;
+                valY = mr.y + (isSpark ? (std::max)(7, S(10.0f, sc)) : (std::max)(8, S(12.0f, sc)));
+            }
             ct.Draw(f.label, t.labelColor, labels[mIdx],
                     {mr.x, lblY, mr.w, lblH}, DT_CENTER | DT_VCENTER);
             ct.Draw(f.val, valCol, valStr.c_str(),
@@ -964,6 +953,61 @@ void DrawCrispClearTypeTexts(const ClearTypeTarget& ct, const WidgetLayout& l,
 }
 
 } // namespace
+
+ScaledFontSpec ComputeScaledFontSpec(float scale) {
+    ScaledFontSpec spec{};
+    spec.tinyPx = (std::max)(8, S(10.0f, scale));
+    spec.labelPx = (std::max)(8, S(10.0f, scale));
+    spec.bodyPx = (std::max)(9, S(12.0f, scale));
+    spec.compactValPx = (std::max)(10, S(13.0f, scale));
+    spec.valPx = (std::max)(12, S(17.0f, scale));
+    spec.bigPx = (std::max)(17, S(25.0f, scale));
+    spec.useSemiboldFaceForSmall = (scale < 0.90f);
+    spec.downgradeSmallCustomBold = (scale < 0.90f);
+    return spec;
+}
+
+std::uint32_t CompositeClearTypeMaskPixel(std::uint32_t dstPremul, std::uint32_t maskRgb,
+                                          ColorArgb fg, float alphaScale) {
+    if ((maskRgb & 0x00FFFFFFu) == 0u) return dstPremul;
+
+    const int mr = static_cast<int>((maskRgb >> 16) & 0xFFu);
+    const int mg = static_cast<int>((maskRgb >> 8) & 0xFFu);
+    const int mb = static_cast<int>(maskRgb & 0xFFu);
+    int cov = (mr * 77 + mg * 150 + mb * 29 + 128) >> 8;
+    if (cov <= 0) return dstPremul;
+
+    // Bright text on dark backgrounds loses perceived weight in sRGB; lift coverage mildly.
+    const int fgLuma = (static_cast<int>(fg.r) * 77 + static_cast<int>(fg.g) * 150 +
+                        static_cast<int>(fg.b) * 29 + 128) >> 8;
+    if (fgLuma >= 140) {
+        cov = static_cast<int>(BrightTextGammaLut()[static_cast<std::size_t>(std::clamp(cov, 0, 255))]);
+    }
+
+    const float clampedScale = std::clamp(alphaScale, 0.0f, 1.0f);
+    const int fgA = std::clamp(static_cast<int>(std::lround(static_cast<float>(fg.a) * clampedScale)), 0, 255);
+    const int sa = (cov * fgA + 127) / 255;
+    if (sa <= 0) return dstPremul;
+
+    const int sr = (static_cast<int>(fg.r) * sa + 127) / 255;
+    const int sg = (static_cast<int>(fg.g) * sa + 127) / 255;
+    const int sb = (static_cast<int>(fg.b) * sa + 127) / 255;
+
+    const int da = static_cast<int>((dstPremul >> 24) & 0xFFu);
+    const int dr = static_cast<int>((dstPremul >> 16) & 0xFFu);
+    const int dg = static_cast<int>((dstPremul >> 8) & 0xFFu);
+    const int db = static_cast<int>(dstPremul & 0xFFu);
+    const int invSa = 255 - sa;
+
+    const int oa = std::clamp(sa + (da * invSa + 127) / 255, 0, 255);
+    const int or_ = std::clamp(sr + (dr * invSa + 127) / 255, 0, oa);
+    const int og = std::clamp(sg + (dg * invSa + 127) / 255, 0, oa);
+    const int ob = std::clamp(sb + (db * invSa + 127) / 255, 0, oa);
+    return (static_cast<std::uint32_t>(oa) << 24) |
+           (static_cast<std::uint32_t>(or_) << 16) |
+           (static_cast<std::uint32_t>(og) << 8) |
+           static_cast<std::uint32_t>(ob);
+}
 
 WidgetLayout ComputeWidgetLayout(float dpiScale, PanelMode mode, bool openBelow, const Theme& theme) {
     WidgetLayout l{};
@@ -1096,12 +1140,16 @@ WidgetLayout ComputeWidgetLayout(float dpiScale, PanelMode mode, bool openBelow,
         const int btnY = l.panelRect.y + l.panelRect.h - S(34.0f, dpiScale);
         const int btnH = S(24.0f, dpiScale);
         const int btnGap = S(5.0f, dpiScale);
-        const int btnW = (pw - btnGap * 3) / 4;
+        const int btnAvailW = pw - btnGap * 3;
+        const int wTop = (btnAvailW * 20) / 100;
+        const int wAuto = (btnAvailW * 32) / 100;
+        const int wAdmin = (btnAvailW * 26) / 100;
+        const int wExit = btnAvailW - wTop - wAuto - wAdmin;
 
-        l.btnTopmostRect = {px, btnY, btnW, btnH};
-        l.btnAutoCleanRect = {px + (btnW + btnGap), btnY, btnW, btnH};
-        l.btnAdminRect = {px + (btnW + btnGap) * 2, btnY, btnW, btnH};
-        l.btnExitRect = {px + (btnW + btnGap) * 3, btnY, pw - (btnW + btnGap) * 3, btnH};
+        l.btnTopmostRect = {px, btnY, wTop, btnH};
+        l.btnAutoCleanRect = {px + wTop + btnGap, btnY, wAuto, btnH};
+        l.btnAdminRect = {px + wTop + wAuto + btnGap * 2, btnY, wAdmin, btnH};
+        l.btnExitRect = {px + wTop + wAuto + wAdmin + btnGap * 3, btnY, wExit, btnH};
     }
 
     return l;
@@ -1168,14 +1216,34 @@ void WidgetRenderer::CachedFonts::Ensure(const std::wstring& requested, float sc
     dpiKey = nextDpiKey;
     boldValues = bold;
 
-    const int valWeight = bold ? FW_BOLD : FW_SEMIBOLD;
-    tiny = CreateClearTypeFont(resolvedFamily, (std::max)(7, S(10.0f, scale)), FW_BOLD);
-    label = CreateClearTypeFont(resolvedFamily, (std::max)(7, S(10.0f, scale)), FW_SEMIBOLD);
-    body = CreateClearTypeFont(resolvedFamily, (std::max)(8, S(12.0f, scale)), FW_NORMAL);
-    bodySemi = CreateClearTypeFont(resolvedFamily, (std::max)(8, S(12.0f, scale)), FW_SEMIBOLD);
-    compactVal = CreateClearTypeFont(resolvedFamily, (std::max)(9, S(13.0f, scale)), valWeight);
-    val = CreateClearTypeFont(resolvedFamily, (std::max)(11, S(17.0f, scale)), valWeight);
-    big = CreateClearTypeFont(resolvedFamily, (std::max)(16, S(25.0f, scale)), FW_BOLD);
+    const ScaledFontSpec spec = ComputeScaledFontSpec(scale);
+    const bool hasSegoeSemibold = (resolvedFamily == L"Segoe UI") && [] {
+        Gdiplus::FontFamily ff(L"Segoe UI Semibold");
+        return ff.GetLastStatus() == Gdiplus::Ok && ff.IsAvailable();
+    }();
+    const std::wstring semiFace = hasSegoeSemibold ? L"Segoe UI Semibold" : resolvedFamily;
+
+    auto makeRoleFont = [&](int px, bool wantBold, bool wantSemi) -> HFONT {
+        if (hasSegoeSemibold) {
+            if (wantSemi || (wantBold && spec.useSemiboldFaceForSmall && px <= 13)) {
+                return CreateClearTypeFont(semiFace, px, FW_NORMAL);
+            }
+            return CreateClearTypeFont(resolvedFamily, px, wantBold ? FW_BOLD : FW_NORMAL);
+        }
+        int weight = wantBold ? FW_BOLD : (wantSemi ? FW_SEMIBOLD : FW_NORMAL);
+        if (spec.downgradeSmallCustomBold && px <= 10 && weight > FW_NORMAL) {
+            weight = FW_NORMAL;
+        }
+        return CreateClearTypeFont(resolvedFamily, px, weight);
+    };
+
+    tiny = makeRoleFont(spec.tinyPx, true, false);
+    label = makeRoleFont(spec.labelPx, false, true);
+    body = makeRoleFont(spec.bodyPx, false, false);
+    bodySemi = makeRoleFont(spec.bodyPx, false, true);
+    compactVal = makeRoleFont(spec.compactValPx, bold, !bold);
+    val = makeRoleFont(spec.valPx, bold, !bold);
+    big = makeRoleFont(spec.bigPx, true, false);
 }
 
 WidgetRenderer::WidgetRenderer() {
@@ -1187,11 +1255,63 @@ WidgetRenderer::WidgetRenderer() {
 
 WidgetRenderer::~WidgetRenderer() {
     fonts_.Release();
+    ReleaseMaskBuffer();
     ReleaseBackBuffer();
     if (gdiplusReady_) {
         Gdiplus::GdiplusShutdown(gdiplusToken_);
         gdiplusReady_ = false;
     }
+}
+
+void WidgetRenderer::ReleaseMaskBuffer() {
+    if (maskDc_) {
+        if (maskOldBmp_) {
+            SelectObject(maskDc_, maskOldBmp_);
+            maskOldBmp_ = nullptr;
+        }
+        DeleteDC(maskDc_);
+        maskDc_ = nullptr;
+    }
+    if (maskBmp_) {
+        DeleteObject(maskBmp_);
+        maskBmp_ = nullptr;
+    }
+    maskBits_ = nullptr;
+    maskW_ = 0;
+    maskH_ = 0;
+}
+
+void WidgetRenderer::EnsureMaskBuffer(int width, int height) {
+    if (width <= 0 || height <= 0) return;
+    if (maskDc_ && maskBmp_ && width <= maskW_ && height <= maskH_) return;
+
+    const int nextW = (std::max)(width, maskW_);
+    const int nextH = (std::max)(height, maskH_);
+    ReleaseMaskBuffer();
+
+    HDC screenDc = GetDC(nullptr);
+    maskDc_ = CreateCompatibleDC(screenDc);
+    ReleaseDC(nullptr, screenDc);
+    if (!maskDc_) return;
+
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = nextW;
+    bmi.bmiHeader.biHeight = -nextH;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* rawBits = nullptr;
+    maskBmp_ = CreateDIBSection(maskDc_, &bmi, DIB_RGB_COLORS, &rawBits, nullptr, 0);
+    if (!maskBmp_ || !rawBits) {
+        ReleaseMaskBuffer();
+        return;
+    }
+    maskOldBmp_ = static_cast<HBITMAP>(SelectObject(maskDc_, maskBmp_));
+    maskBits_ = static_cast<std::uint32_t*>(rawBits);
+    maskW_ = nextW;
+    maskH_ = nextH;
 }
 
 void WidgetRenderer::ReleaseBackBuffer() {
@@ -1265,14 +1385,19 @@ bool WidgetRenderer::RenderToLayeredWindow(HWND hwnd, int winScreenX, int winScr
         fonts_.compactVal, fonts_.val, fonts_.big
     };
 
-    ClearTypeTarget ct{};
-    ct.hdc = memDc_;
-    ct.pixels = static_cast<std::uint32_t*>(dibBits_);
-    ct.scratch = &clearTypeScratch_;
-    ct.bufW = l.winW;
-    ct.bufH = l.winH;
-    ct.alphaScale = ComputeAlphaScale(st.config.opacityPct);
-    DrawCrispClearTypeTexts(ct, l, st, fh);
+    EnsureMaskBuffer(l.winW, (std::max)(64, S(48.0f, l.scale)));
+    if (maskDc_ && maskBits_) {
+        ClearTypeTarget ct{};
+        ct.maskDc = maskDc_;
+        ct.maskBits = maskBits_;
+        ct.maskW = maskW_;
+        ct.maskH = maskH_;
+        ct.pixels = static_cast<std::uint32_t*>(dibBits_);
+        ct.bufW = l.winW;
+        ct.bufH = l.winH;
+        ct.alphaScale = ComputeAlphaScale(st.config.opacityPct);
+        DrawCrispClearTypeTexts(ct, l, st, fh);
+    }
 
     POINT ptDst{winScreenX, winScreenY};
     SIZE szWnd{l.winW, l.winH};
