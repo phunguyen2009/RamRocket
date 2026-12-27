@@ -86,7 +86,16 @@ QuickMemState ReadQuickMemState() {
     return st;
 }
 
-int TrimAccessibleWorkingSets() {
+std::string WideExeToProcessKey(const wchar_t* exeFile) {
+    if (!exeFile || exeFile[0] == L'\0') return {};
+    const int needed = WideCharToMultiByte(CP_UTF8, 0, exeFile, -1, nullptr, 0, nullptr, nullptr);
+    if (needed <= 1) return {};
+    std::string utf8(static_cast<std::size_t>(needed - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, exeFile, -1, utf8.data(), needed, nullptr, nullptr);
+    return NormalizeProcessNameKey(utf8);
+}
+
+int TrimAccessibleWorkingSets(const CleanOptions& options) {
     ScopedHandle snap{CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
     if (!snap.h || snap.h == INVALID_HANDLE_VALUE) {
         return 0;
@@ -102,6 +111,16 @@ int TrimAccessibleWorkingSets() {
             if (pe.th32ProcessID == 0 || pe.th32ProcessID == 4 || pe.th32ProcessID == selfPid) {
                 continue;
             }
+            if (options.skipForegroundApp && options.foregroundPid != 0 &&
+                pe.th32ProcessID == options.foregroundPid) {
+                continue;
+            }
+            if (!options.excludeProcessKeys.empty()) {
+                const std::string key = WideExeToProcessKey(pe.szExeFile);
+                if (IsProcessExcluded(key, options.excludeProcessKeys)) {
+                    continue;
+                }
+            }
             ScopedHandle proc{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA,
                                           FALSE, pe.th32ProcessID)};
             if (!proc.h) continue;
@@ -115,6 +134,10 @@ int TrimAccessibleWorkingSets() {
 }
 
 } // namespace
+
+bool ShouldUsePerPidTrim(const CleanOptions& options) {
+    return options.skipForegroundApp || !options.excludeProcessKeys.empty();
+}
 
 bool IsProcessElevated() {
     HANDLE rawToken = nullptr;
@@ -150,11 +173,15 @@ CleanReport ExecuteMemoryClean(const CleanOptions& options) {
     }
 
     if (options.trimWorkingSets) {
-        if (report.isElevated) {
+        const bool perPidRequired = ShouldUsePerPidTrim(options);
+        if (report.isElevated && !perPidRequired) {
             report.ntWorkingSetEmptied = RunNtMemoryListCommand(kMemoryEmptyWorkingSets);
         }
         if (!report.ntWorkingSetEmptied) {
-            report.trimmedProcessCount = TrimAccessibleWorkingSets();
+            if (report.isElevated) {
+                EnableTokenPrivilege(SE_DEBUG_NAME);
+            }
+            report.trimmedProcessCount = TrimAccessibleWorkingSets(options);
         }
     }
 

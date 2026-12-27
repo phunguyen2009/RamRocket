@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace ramrocket {
 
@@ -42,10 +43,16 @@ struct AppConfig {
     std::string lightThemeId = "mica-daylight";
     bool autoHideFullscreen = false;
     bool clickThrough = false;
+    bool skipForegroundApp = false;
+    std::vector<std::string> excludeProcesses;
 };
 
 std::string TrimAscii(const std::string& s);
 std::string ToLowerAscii(std::string s);
+std::string NormalizeProcessNameKey(const std::string& raw);
+std::vector<std::string> ParseExcludeList(const std::string& csv);
+std::string SerializeExcludeList(const std::vector<std::string>& items);
+bool IsProcessExcluded(const std::string& procKey, const std::vector<std::string>& excluded);
 void StripUtf8Bom(std::string& line);
 bool ParseBoolAscii(const std::string& v, bool fallback);
 bool TryParseInt(const std::string& v, int& out);

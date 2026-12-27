@@ -4,6 +4,8 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <vector>
 #include <windows.h>
 
 namespace ramrocket {
@@ -12,6 +14,9 @@ struct CleanOptions {
     bool trimWorkingSets = true;
     bool purgeStandbyList = true;
     bool flushModifiedList = false;
+    bool skipForegroundApp = false;
+    DWORD foregroundPid = 0;
+    std::vector<std::string> excludeProcessKeys;
 };
 
 struct CleanReport {
@@ -27,6 +32,7 @@ struct CleanReport {
     int afterRamPct = 0;
 };
 
+bool ShouldUsePerPidTrim(const CleanOptions& options);
 bool IsProcessElevated();
 bool RestartProcessElevated(HWND ownerWindow);
 CleanReport ExecuteMemoryClean(const CleanOptions& options);

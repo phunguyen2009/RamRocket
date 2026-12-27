@@ -105,6 +105,56 @@ std::string ToLowerAscii(std::string s) {
     return s;
 }
 
+std::string NormalizeProcessNameKey(const std::string& raw) {
+    std::string k = ToLowerAscii(TrimAscii(raw));
+    if (k.size() > 4 && k.compare(k.size() - 4, 4, ".exe") == 0) {
+        k.resize(k.size() - 4);
+    }
+    if (k.size() > 64) {
+        k.resize(64);
+    }
+    return k;
+}
+
+std::vector<std::string> ParseExcludeList(const std::string& csv) {
+    std::vector<std::string> out;
+    std::size_t pos = 0;
+    while (pos <= csv.size() && out.size() < 32) {
+        const std::size_t comma = csv.find(',', pos);
+        const std::string token = (comma == std::string::npos)
+                                      ? csv.substr(pos)
+                                      : csv.substr(pos, comma - pos);
+        pos = (comma == std::string::npos) ? (csv.size() + 1) : (comma + 1);
+
+        const std::string key = NormalizeProcessNameKey(token);
+        if (key.empty()) continue;
+        if (std::find(out.begin(), out.end(), key) == out.end()) {
+            out.push_back(key);
+        }
+    }
+    return out;
+}
+
+std::string SerializeExcludeList(const std::vector<std::string>& items) {
+    std::string out;
+    std::size_t count = 0;
+    for (const auto& item : items) {
+        if (count >= 32) break;
+        const std::string key = NormalizeProcessNameKey(item);
+        if (key.empty()) continue;
+        if (!out.empty()) out += ',';
+        out += key;
+        ++count;
+    }
+    return out;
+}
+
+bool IsProcessExcluded(const std::string& procKey, const std::vector<std::string>& excluded) {
+    const std::string norm = NormalizeProcessNameKey(procKey);
+    if (norm.empty()) return false;
+    return std::find(excluded.begin(), excluded.end(), norm) != excluded.end();
+}
+
 void StripUtf8Bom(std::string& line) {
     if (line.size() >= 3 &&
         static_cast<unsigned char>(line[0]) == 0xEF &&
@@ -247,6 +297,10 @@ AppConfig ParseConfigText(const std::string& content) {
             cfg.autoHideFullscreen = ParseBoolAscii(val, cfg.autoHideFullscreen);
         } else if (key == "click_through") {
             cfg.clickThrough = ParseBoolAscii(val, cfg.clickThrough);
+        } else if (key == "skip_foreground_app") {
+            cfg.skipForegroundApp = ParseBoolAscii(val, cfg.skipForegroundApp);
+        } else if (key == "exclude_processes") {
+            cfg.excludeProcesses = ParseExcludeList(val);
         }
     }
 
@@ -278,6 +332,8 @@ std::string SerializeConfigText(const AppConfig& cfg) {
     out += "light_theme=" + (cfg.lightThemeId.empty() ? std::string("mica-daylight") : cfg.lightThemeId) + "\n";
     out += std::string("auto_hide_fullscreen=") + (cfg.autoHideFullscreen ? "1\n" : "0\n");
     out += std::string("click_through=") + (cfg.clickThrough ? "1\n" : "0\n");
+    out += std::string("skip_foreground_app=") + (cfg.skipForegroundApp ? "1\n" : "0\n");
+    out += "exclude_processes=" + SerializeExcludeList(cfg.excludeProcesses) + "\n";
     return out;
 }
 

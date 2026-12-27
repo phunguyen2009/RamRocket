@@ -83,6 +83,7 @@ add_executable(RamRocketTests
     src/config.cpp
     src/theme.cpp
     src/system_metrics.cpp
+    src/memory_cleaner.cpp
     src/renderer.cpp
 )
 target_include_directories(RamRocketTests PRIVATE src)
@@ -90,6 +91,7 @@ target_link_libraries(RamRocketTests PRIVATE
     user32
     gdi32
     gdiplus
+    shell32
     advapi32
     psapi
     pdh

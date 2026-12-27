@@ -35,6 +35,7 @@ constexpr UINT kCmdToggleHotkey = 2011;
 constexpr UINT kCmdToggleFollowTheme = 2012;
 constexpr UINT kCmdToggleAutoHideFs = 2013;
 constexpr UINT kCmdToggleClickThrough = 2014;
+constexpr UINT kCmdToggleSkipForeground = 2015;
 
 constexpr UINT kCmdOpacity100 = 2100;
 constexpr UINT kCmdOpacity90 = 2101;
@@ -801,6 +802,7 @@ void WidgetWindow::OnContextMenu(POINT screenPt) {
     AppendMenuW(menu, MF_STRING | (config_.alwaysOnTop ? MF_CHECKED : 0), kCmdToggleTopmost, L"Always on Top");
     AppendMenuW(menu, MF_STRING | (config_.autoHideFullscreen ? MF_CHECKED : 0), kCmdToggleAutoHideFs, L"Auto-hide in Fullscreen");
     AppendMenuW(menu, MF_STRING | (config_.clickThrough ? MF_CHECKED : 0), kCmdToggleClickThrough, L"Click-through (Pass Mouse)");
+    AppendMenuW(menu, MF_STRING | (config_.skipForegroundApp ? MF_CHECKED : 0), kCmdToggleSkipForeground, L"Skip Active Window when Trimming");
     AppendMenuW(menu, MF_STRING | (config_.lockPosition ? MF_CHECKED : 0), kCmdToggleLockPos, L"Lock Position");
     AppendMenuW(menu, MF_STRING | (config_.hotkeyEnabled ? MF_CHECKED : 0), kCmdToggleHotkey, L"Global Hotkey (Ctrl+Alt+R)");
     AppendMenuW(menu, MF_STRING | (IsStartupEnabled() ? MF_CHECKED : 0), kCmdToggleStartup, L"Start with Windows");
@@ -876,6 +878,11 @@ void WidgetWindow::OnCommand(UINT cmdId) {
             SaveConfig(config_);
             ApplyClickThroughStyle();
             UpdateTrayIcon(true);
+            break;
+
+        case kCmdToggleSkipForeground:
+            config_.skipForegroundApp = !config_.skipForegroundApp;
+            SaveConfig(config_);
             break;
 
         case kCmdSizeInc:
@@ -994,6 +1001,16 @@ void WidgetWindow::TriggerClean() {
     opts.trimWorkingSets = config_.trimWorkingSets;
     opts.purgeStandbyList = config_.purgeStandbyList;
     opts.flushModifiedList = config_.flushModifiedList;
+    opts.skipForegroundApp = config_.skipForegroundApp;
+    opts.excludeProcessKeys = config_.excludeProcesses;
+    if (opts.skipForegroundApp) {
+        HWND fg = GetForegroundWindow();
+        if (fg && fg != hwnd_) {
+            DWORD fgPid = 0;
+            GetWindowThreadProcessId(fg, &fgPid);
+            opts.foregroundPid = fgPid;
+        }
+    }
 
     HWND targetHwnd = hwnd_;
     cleanThread_ = std::thread([this, opts, targetHwnd]() {

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Nguyen Hoang Phu
 
 #include "config.hpp"
+#include "memory_cleaner.hpp"
 #include "metrics_math.hpp"
 #include "renderer.hpp"
 #include "system_metrics.hpp"
@@ -116,7 +117,9 @@ void TestConfigParser() {
         "dark_theme=Tokyo-Night\n"
         "light_theme=Paper-Ink\n"
         "auto_hide_fullscreen=yes\n"
-        "click_through=1\n";
+        "click_through=1\n"
+        "skip_foreground_app=1\n"
+        "exclude_processes= ,Chrome.exe, obs64 , CHROME , \n";
     const AppConfig parsed = ParseConfigText(withBom);
     CHECK(parsed.hasSavedPosition);
     CHECK(parsed.pillX == 320);
@@ -134,6 +137,13 @@ void TestConfigParser() {
     CHECK(parsed.lightThemeId == "paper-ink");
     CHECK(parsed.autoHideFullscreen);
     CHECK(parsed.clickThrough);
+    CHECK(parsed.skipForegroundApp);
+    CHECK(parsed.excludeProcesses.size() == 2);
+    CHECK(parsed.excludeProcesses[0] == "chrome");
+    CHECK(parsed.excludeProcesses[1] == "obs64");
+    CHECK(NormalizeProcessNameKey(" OBS64.EXE ") == "obs64");
+    CHECK(IsProcessExcluded("OBS64.exe", parsed.excludeProcesses));
+    CHECK(!IsProcessExcluded("notepad", parsed.excludeProcesses));
 
     // Round-trip serialization
     const AppConfig roundTrip = ParseConfigText(SerializeConfigText(parsed));
@@ -153,6 +163,25 @@ void TestConfigParser() {
     CHECK(roundTrip.lightThemeId == parsed.lightThemeId);
     CHECK(roundTrip.autoHideFullscreen == parsed.autoHideFullscreen);
     CHECK(roundTrip.clickThrough == parsed.clickThrough);
+    CHECK(roundTrip.skipForegroundApp == parsed.skipForegroundApp);
+    CHECK(roundTrip.excludeProcesses == parsed.excludeProcesses);
+
+    // Exclude list must cap at 32 unique entries
+    std::string many;
+    for (int i = 0; i < 40; ++i) {
+        many += "app" + std::to_string(i) + ",";
+    }
+    CHECK(ParseExcludeList(many).size() == 32);
+
+    // Review Focus #1: filtered trim must route through per-PID trim even when elevated
+    CleanOptions unfiltered{};
+    CHECK(!ShouldUsePerPidTrim(unfiltered));
+    CleanOptions skipFg{};
+    skipFg.skipForegroundApp = true;
+    CHECK(ShouldUsePerPidTrim(skipFg));
+    CleanOptions withExcl{};
+    withExcl.excludeProcessKeys = {"obs64"};
+    CHECK(ShouldUsePerPidTrim(withExcl));
 
     // Click-through WS_EX_TRANSPARENT style helper preserves all unrelated ex-style bits
     const DWORD baseEx = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
