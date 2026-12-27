@@ -20,7 +20,7 @@ A lightweight, **themeable and freely resizable native C++20 / Win32 + GDI+** fl
 
 **[Live Interactive Download & Skin Preview → ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev)**
 
-![RamRocket Themes Showcase](docs/themes-preview.png)
+![RamRocket v1.5 Overview](docs/showcase/01-hero-overview.png)
 
 > **Why RamRocket exists**
 > Heavy commercial "RAM booster" widgets often run multiple kernel filter drivers, background services, and ad tasks (~100+ MB commit) while displaying inflated "1.8 GB released" popups that merely cleared Standby Cache Windows already treated as `Available`.
@@ -47,9 +47,23 @@ A lightweight, **themeable and freely resizable native C++20 / Win32 + GDI+** fl
 
 ---
 
+## Showcase
+
+**v1.5 Features — Interactive Top Processes, Exclude List, Switchable 3rd Telemetry Slot & Live Scaling**
+
+![RamRocket v1.5 Features](docs/showcase/03-v15-features-showcase.png)
+
+**Windows 11 Light vs Dark Mode (`Follow Windows Light/Dark`)**
+
+![Windows 11 Light vs Dark Mode](docs/showcase/04-light-vs-dark-win11.png)
+
+---
+
 ## Included Skins & Community Submissions
 
 RamRocket ships with **21 curated starter skins** inside [`themes/`](themes/) (preview all 21 live and craft custom skins in **Visual Skin Studio** at [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev)):
+
+![All 21 Bundled Skins](docs/showcase/02-all-21-skins-gallery.png)
 
 | Group | Skins |
 |---|---|
@@ -61,7 +75,9 @@ RamRocket ships with **21 curated starter skins** inside [`themes/`](themes/) (p
 **Want to publish your own skin?**
 1. Read the 1-page authoring guide in [`themes/README.md`](themes/README.md).
 2. Drop your `.ini` skin in `themes/` — RamRocket hot-reloads it automatically while you edit.
-3. Preview & submit directly via the **Submit Skin** dialog on [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev), or open a **Pull Request** adding `themes/<your-skin>.ini` and updating `themes/manifest.json`.
+3. Preview & submit directly via the browser **Visual Skin Studio** on [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev), or open a **Pull Request** adding `themes/<your-skin>.ini` and updating `themes/manifest.json`.
+
+![Visual Skin Studio](docs/showcase/05-visual-skin-studio.png)
 
 ---
 
@@ -111,7 +127,8 @@ RamRocket/
 │   ├── PULL_REQUEST_TEMPLATE.md
 │   └── workflows/build.yml                  # Windows x64 CI build, tests & Release zip
 ├── docs/
-│   ├── themes-preview.png                   # Rendered showcase of starter skins
+│   ├── showcase/                            # High-res v1.5 overview, features & 21-skin gallery
+│   ├── themes-preview.png                   # Legacy compact preview image
 │   ├── donate-techcombank-qr.png            # Techcombank VietQR donation code
 │   └── README.{vi,ru,zh-CN,ja,es}.md        # Localized documentation
 ├── resources/
