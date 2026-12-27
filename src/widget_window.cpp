@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Nguyen Hoang Phu
 
 #include "widget_window.hpp"
+#include "platform_tasks.hpp"
 
 #include <shellapi.h>
 
@@ -867,7 +868,12 @@ void WidgetWindow::OnContextMenu(POINT screenPt) {
     AppendMenuW(menu, MF_STRING | (config_.skipForegroundApp ? MF_CHECKED : 0), kCmdToggleSkipForeground, L"Skip Active Window when Trimming");
     AppendMenuW(menu, MF_STRING | (config_.lockPosition ? MF_CHECKED : 0), kCmdToggleLockPos, L"Lock Position");
     AppendMenuW(menu, MF_STRING | (config_.hotkeyEnabled ? MF_CHECKED : 0), kCmdToggleHotkey, L"Global Hotkey (Ctrl+Alt+R)");
-    AppendMenuW(menu, MF_STRING | (IsStartupEnabled() ? MF_CHECKED : 0), kCmdToggleStartup, L"Start with Windows");
+    const std::wstring exePath = GetExecutablePath();
+    const bool startupActive = IsStartupEnabled() || IsElevatedStartupTaskEnabled(exePath);
+    const wchar_t* startupLabel = state_.isElevated
+                                      ? L"Start with Windows (Admin, No UAC)"
+                                      : L"Start with Windows";
+    AppendMenuW(menu, MF_STRING | (startupActive ? MF_CHECKED : 0), kCmdToggleStartup, startupLabel);
     AppendMenuW(menu, MF_STRING, kCmdResetPosition, L"Reset Position");
 
     if (!state_.isElevated) {
@@ -1143,9 +1149,33 @@ void WidgetWindow::OnCommand(UINT cmdId) {
             SaveConfig(config_);
             break;
 
-        case kCmdToggleStartup:
-            SetStartupEnabled(!IsStartupEnabled());
+        case kCmdToggleStartup: {
+            const std::wstring exePath = GetExecutablePath();
+            const bool elevTaskOn = IsElevatedStartupTaskEnabled(exePath);
+            const bool regRunOn = IsStartupEnabled();
+            if (state_.isElevated) {
+                if (elevTaskOn) {
+                    SetElevatedStartupTaskEnabled(false, exePath);
+                    SetStartupEnabled(false);
+                } else if (SetElevatedStartupTaskEnabled(true, exePath)) {
+                    // Remove HKCU\Run entry once elevated task succeeds to prevent double launch.
+                    SetStartupEnabled(false);
+                } else {
+                    MessageBoxW(hwnd_,
+                                L"Could not register the elevated startup task in Task Scheduler.",
+                                L"RamRocket", MB_OK | MB_ICONWARNING | MB_TOPMOST);
+                }
+            } else {
+                if (elevTaskOn) {
+                    MessageBoxW(hwnd_,
+                                L"RamRocket is configured to start elevated via Task Scheduler.\nRestart as Administrator to disable it.",
+                                L"RamRocket", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+                } else {
+                    SetStartupEnabled(!regRunOn);
+                }
+            }
             break;
+        }
 
         case kCmdResetPosition:
             config_.hasSavedPosition = false;

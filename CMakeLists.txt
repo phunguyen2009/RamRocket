@@ -62,6 +62,7 @@ add_executable(RamRocket WIN32
     src/theme.cpp
     src/system_metrics.cpp
     src/memory_cleaner.cpp
+    src/platform_tasks.cpp
     src/renderer.cpp
     src/widget_window.cpp
     resources/app.rc
@@ -75,6 +76,10 @@ target_link_libraries(RamRocket PRIVATE
     psapi
     pdh
     iphlpapi
+    ole32
+    oleaut32
+    taskschd
+    winhttp
 )
 ramrocket_configure_target(RamRocket TRUE)
 
@@ -85,6 +90,7 @@ add_executable(RamRocketTests
     src/theme.cpp
     src/system_metrics.cpp
     src/memory_cleaner.cpp
+    src/platform_tasks.cpp
     src/renderer.cpp
 )
 target_include_directories(RamRocketTests PRIVATE src)
@@ -97,6 +103,10 @@ target_link_libraries(RamRocketTests PRIVATE
     psapi
     pdh
     iphlpapi
+    ole32
+    oleaut32
+    taskschd
+    winhttp
 )
 ramrocket_configure_target(RamRocketTests FALSE)
 add_test(NAME RamRocketTests COMMAND RamRocketTests)

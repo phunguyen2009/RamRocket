@@ -4,6 +4,7 @@
 #include "config.hpp"
 #include "memory_cleaner.hpp"
 #include "metrics_math.hpp"
+#include "platform_tasks.hpp"
 #include "renderer.hpp"
 #include "system_metrics.hpp"
 #include "theme.hpp"
@@ -228,6 +229,12 @@ void TestConfigParser() {
     CHECK(!IsProtectedSystemProcess("chrome"));
     CHECK(!IsProtectedSystemProcess("Code.exe"));
     CHECK(!IsProtectedSystemProcess("notepad"));
+
+    // Task Scheduler action path validation (Review Focus #5)
+    CHECK(FormatTaskActionPath(L"").empty());
+    CHECK(FormatTaskActionPath(L"C:\\RamRocket\\RamRocket.exe\r\n").empty());
+    CHECK(FormatTaskActionPath(L"\"C:\\RamRocket\\RamRocket.exe\"") == L"C:\\RamRocket\\RamRocket.exe");
+    CHECK(FormatTaskActionPath(L"C:\\Tools\\RamRocket.exe") == L"C:\\Tools\\RamRocket.exe");
 
     // Click-through WS_EX_TRANSPARENT style helper preserves all unrelated ex-style bits
     const DWORD baseEx = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
