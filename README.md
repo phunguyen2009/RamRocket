@@ -92,10 +92,34 @@ RamRocket ships with **21 curated starter skins** inside [`themes/`](themes/) (p
 
 ---
 
+## Security, Transparency & Antivirus False Positives
+
+If **Windows SmartScreen**, **Windows Defender**, or a few **VirusTotal** scanners flag `RamRocket.exe` (for example `Wacatac`, `Gen:Variant`, or generic heuristic/AI alerts), **it is a false positive caused by two standard factors**:
+
+1. **Unsigned open-source binary:** RamRocket is a free, solo-maintained open-source tool without a paid EV code-signing certificate, so Windows SmartScreen warns on newly released unsigned `.exe` files by default.
+2. **Real Windows memory & process APIs:** A real RAM trimmer and process inspector must call `EmptyWorkingSet`, `NtSetSystemInformation` (`SystemMemoryListInformation`), `OpenProcess` / `TerminateProcess`, and optional Task Scheduler COM (`ITaskService`). Heuristic/AI antivirus engines routinely flag small native C++ binaries that import those APIs.
+
+### Everything RamRocket touches (100% auditable in [`src/`](src/))
+
+| Surface | Exact behavior | Source |
+|---|---|---|
+| **Kernel drivers & services** | **None.** Pure user-mode Win32/GDI+ executable; zero `.sys` drivers, zero background services. | [`CMakeLists.txt`](CMakeLists.txt) |
+| **Network traffic** | **Zero background requests, zero telemetry.** The only outbound call is a single HTTPS `GET` to `api.github.com/repos/phunguyen2009/RamRocket/releases/latest` when you manually click **Check for Updates...** (it never auto-downloads or auto-runs anything). | [`src/platform_tasks.cpp`](src/platform_tasks.cpp) |
+| **Memory & processes** | Trims user-mode working sets (`EmptyWorkingSet`), optionally purges Standby/Modified lists when elevated (`NtSetSystemInformation`), and reads top processes via `PROCESS_QUERY_LIMITED_INFORMATION` only while the drawer is open. Protected OS processes cannot be ended. | [`src/memory_cleaner.cpp`](src/memory_cleaner.cpp), [`src/system_metrics.cpp`](src/system_metrics.cpp) |
+| **Registry & startup** | Reads `HKCU\...\Themes\Personalize\AppsUseLightTheme` for Light/Dark detection. Only writes `HKCU\...\Run\RamRocket` or Scheduled Task `\RamRocket` if you explicitly enable **Start with Windows**, and deletes them when unchecked. | [`src/config.cpp`](src/config.cpp), [`src/platform_tasks.cpp`](src/platform_tasks.cpp) |
+| **Files written** | Only `config.ini` beside `RamRocket.exe` (or `%APPDATA%\RamRocket\config.ini` if the folder is read-only). | [`src/config.cpp`](src/config.cpp) |
+
+### Don't trust prebuilt binaries? Verify or build it yourself
+
+- **Transparent GitHub Actions CI builds:** Every official `RamRocket-x64.zip` published under **Releases** is compiled directly from this public repository on Microsoft-hosted GitHub Actions runners ([`.github/workflows/build.yml`](.github/workflows/build.yml)) — check the Actions tab for the exact build log and test results.
+- **Small, readable C++ codebase:** The entire app is 8 small `.cpp` files under [`src/`](src/) with zero obfuscation and zero bundled third-party binaries. Audit the code yourself and compile your own `RamRocket.exe` in seconds below.
+
+---
+
 ## Quick Start
 
 ### Option 1: Download Prebuilt Portable Package
-Download `RamRocket-x64.zip` from **Releases**, extract `RamRocket.exe` and the `themes/` folder together, and run `RamRocket.exe`. Settings are saved portably (and atomically) in `config.ini` next to the executable, with automatic fallback to `%APPDATA%\RamRocket\config.ini` if placed in a read-only folder.
+Download `RamRocket-x64.zip` from **Releases**, extract `RamRocket.exe` and the `themes/` folder together, and run `RamRocket.exe`. Settings are saved portably (and atomically) in `config.ini` next to the executable, with automatic fallback to `%APPDATA%\RamRocket\config.ini` if placed in a read-only folder. *(See [Security, Transparency & Antivirus False Positives](#security-transparency--antivirus-false-positives) if SmartScreen or an AV scanner warns on the unsigned binary.)*
 
 ### Option 2: Build from Source
 
