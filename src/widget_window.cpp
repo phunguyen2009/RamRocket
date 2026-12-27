@@ -131,6 +131,9 @@ WidgetWindow::WidgetWindow() {
 
 WidgetWindow::~WidgetWindow() {
     StopThemeWatcher();
+    if (updateCancel_) {
+        updateCancel_->Cancel();
+    }
     if (cleanThread_.joinable()) {
         cleanThread_.join();
     }
@@ -346,6 +349,15 @@ LRESULT WidgetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             OnMouseWheel(GET_WHEEL_DELTA_WPARAM(wParam), GET_KEYSTATE_WPARAM(wParam));
             return 0;
 
+        case WM_ACTIVATE:
+            if (LOWORD(wParam) != WA_INACTIVE) {
+                HWND prevFg = reinterpret_cast<HWND>(lParam);
+                if (prevFg && prevFg != hwnd_) {
+                    lastExternalFg_ = prevFg;
+                }
+            }
+            return 0;
+
         case WM_CAPTURECHANGED:
             if (dragging_) {
                 dragging_ = false;
@@ -476,6 +488,9 @@ LRESULT WidgetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                 hotkeyRegistered_ = false;
             }
             StopThemeWatcher();
+            if (updateCancel_) {
+                updateCancel_->Cancel();
+            }
             if (cleanThread_.joinable()) {
                 cleanThread_.join();
             }
@@ -897,6 +912,10 @@ void WidgetWindow::OnContextMenu(POINT screenPt) {
                 checkingUpdates_ ? L"Checking for Updates..." : L"Check for Updates...");
     AppendMenuW(menu, MF_STRING, kCmdExit, L"Exit RamRocket");
 
+    HWND curFg = GetForegroundWindow();
+    if (curFg && curFg != hwnd_) {
+        lastExternalFg_ = curFg;
+    }
     SetForegroundWindow(hwnd_);
     TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_LEFTALIGN,
                    screenPt.x, screenPt.y, 0, hwnd_, nullptr);
@@ -915,7 +934,7 @@ void WidgetWindow::OnProcessContextMenu(POINT screenPt, const ProcessRamEntry& e
     const bool isProt = IsProtectedSystemProcess(entry.processKey);
     const std::wstring killLbl = L"End " + safeName + (entry.instanceCount > 1 ? L" Processes..." : L" Process...");
 
-    AppendMenuW(menu, MF_STRING, kCmdProcTrim, trimLbl.c_str());
+    AppendMenuW(menu, MF_STRING | (isProt ? MF_GRAYED : 0), kCmdProcTrim, trimLbl.c_str());
     AppendMenuW(menu, MF_STRING | (isExcl ? MF_CHECKED : 0), kCmdProcToggleExclude, exclLbl.c_str());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING | (isProt ? MF_GRAYED : 0), kCmdProcKill, killLbl.c_str());
@@ -927,7 +946,7 @@ void WidgetWindow::OnProcessContextMenu(POINT screenPt, const ProcessRamEntry& e
     PostMessageW(hwnd_, WM_NULL, 0, 0);
     DestroyMenu(menu);
 
-    if (chosen == kCmdProcTrim) {
+    if (chosen == kCmdProcTrim && !isProt) {
         TriggerProcessTrim(entry);
     } else if (chosen == kCmdProcToggleExclude) {
         ToggleExcludeProcess(entry.processKey);
@@ -968,6 +987,12 @@ void WidgetWindow::ToggleExcludeProcess(const std::string& procKey) {
 
 void WidgetWindow::TriggerProcessTrim(const ProcessRamEntry& entry) {
     if (cleaning_ || entry.processKey.empty()) return;
+    if (!ShouldAllowProcessGroupTrim(entry.processKey)) {
+        state_.procFeedbackText = L"PROTECTED";
+        SetTimer(hwnd_, kTimerProcFeedback, 3000, nullptr);
+        RenderNow();
+        return;
+    }
     if (cleanThread_.joinable()) {
         cleanThread_.join();
     }
@@ -1015,11 +1040,15 @@ void WidgetWindow::TriggerUpdateCheck() {
         updateThread_.join();
     }
     checkingUpdates_ = true;
+    updateCancel_ = std::make_shared<UpdateCancelState>();
+    auto cancel = updateCancel_;
     const Semver current{RAMROCKET_VER_MAJOR, RAMROCKET_VER_MINOR, RAMROCKET_VER_PATCH, true};
     HWND targetHwnd = hwnd_;
-    updateThread_ = std::thread([this, current, targetHwnd]() {
-        pendingUpdateResult_ = CheckLatestGitHubRelease(current);
-        PostMessageW(targetHwnd, WM_APP_UPDATE_DONE, 0, 0);
+    updateThread_ = std::thread([this, current, cancel, targetHwnd]() {
+        pendingUpdateResult_ = CheckLatestGitHubRelease(current, cancel.get());
+        if (!cancel->IsCancelled()) {
+            PostMessageW(targetHwnd, WM_APP_UPDATE_DONE, 0, 0);
+        }
     });
 }
 
@@ -1223,8 +1252,13 @@ void WidgetWindow::OnCommand(UINT cmdId) {
             const bool regRunOn = IsStartupEnabled();
             if (state_.isElevated) {
                 if (elevTaskOn) {
-                    SetElevatedStartupTaskEnabled(false, exePath);
-                    SetStartupEnabled(false);
+                    if (SetElevatedStartupTaskEnabled(false, exePath)) {
+                        SetStartupEnabled(false);
+                    } else {
+                        MessageBoxW(hwnd_,
+                                    L"Could not remove the elevated startup task from Task Scheduler.",
+                                    L"RamRocket", MB_OK | MB_ICONWARNING | MB_TOPMOST);
+                    }
                 } else if (SetElevatedStartupTaskEnabled(true, exePath)) {
                     // Remove HKCU\Run entry once elevated task succeeds to prevent double launch.
                     SetStartupEnabled(false);
@@ -1291,12 +1325,17 @@ void WidgetWindow::TriggerClean() {
     opts.skipForegroundApp = config_.skipForegroundApp;
     opts.excludeProcessKeys = config_.excludeProcesses;
     if (opts.skipForegroundApp) {
+        DWORD fgPid = 0;
         HWND fg = GetForegroundWindow();
-        if (fg && fg != hwnd_) {
-            DWORD fgPid = 0;
+        if (fg) {
             GetWindowThreadProcessId(fg, &fgPid);
-            opts.foregroundPid = fgPid;
         }
+        DWORD extPid = 0;
+        if (lastExternalFg_ && IsWindow(lastExternalFg_)) {
+            GetWindowThreadProcessId(lastExternalFg_, &extPid);
+        }
+        opts.foregroundPid = ResolveSkipForegroundPid(
+            opts.skipForegroundApp, fgPid, GetCurrentProcessId(), extPid);
     }
 
     HWND targetHwnd = hwnd_;

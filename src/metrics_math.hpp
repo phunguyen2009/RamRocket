@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <unordered_map>
 
 namespace ramrocket {
 
@@ -57,6 +59,32 @@ inline int ComputeNetSparklinePercent(std::uint64_t bytesPerSec) {
     const double pct = ((lg - 2.0) / 6.0) * 100.0;
     if (pct < 4.0) return 4;
     return ClampPercent(pct);
+}
+
+struct NetAdapterSample {
+    std::uint64_t luid = 0;
+    std::uint64_t totalOctets = 0;
+};
+
+inline std::uint64_t ComputePerAdapterNetDelta(
+    std::unordered_map<std::uint64_t, std::uint64_t>& prevByLuid,
+    const NetAdapterSample* samples,
+    std::size_t count) {
+    std::unordered_map<std::uint64_t, std::uint64_t> nextByLuid;
+    nextByLuid.reserve(count);
+    std::uint64_t deltaTotal = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto luid = samples[i].luid;
+        const auto cur = samples[i].totalOctets;
+        nextByLuid[luid] = cur;
+        auto it = prevByLuid.find(luid);
+        // Newly appearing adapters only establish a baseline (0 delta) to avoid reconnect spikes.
+        if (it != prevByLuid.end() && cur >= it->second) {
+            deltaTotal += (cur - it->second);
+        }
+    }
+    prevByLuid = std::move(nextByLuid);
+    return deltaTotal;
 }
 
 inline double ComputeCpuUsagePercent(

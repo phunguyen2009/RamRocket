@@ -207,17 +207,17 @@ bool SetElevatedStartupTaskEnabled(bool enable, const std::wstring& exePath) {
 
     ComPtr<IPrincipal> principal;
     if (FAILED(taskDef->get_Principal(principal.Put())) || !principal) return false;
-    principal->put_LogonType(TASK_LOGON_INTERACTIVE_TOKEN);
-    principal->put_RunLevel(TASK_RUNLEVEL_HIGHEST);
+    if (FAILED(principal->put_LogonType(TASK_LOGON_INTERACTIVE_TOKEN))) return false;
+    if (FAILED(principal->put_RunLevel(TASK_RUNLEVEL_HIGHEST))) return false;
 
     ComPtr<ITaskSettings> settings;
     if (FAILED(taskDef->get_Settings(settings.Put())) || !settings) return false;
-    settings->put_Enabled(VARIANT_TRUE);
-    settings->put_DisallowStartIfOnBatteries(VARIANT_FALSE);
-    settings->put_StopIfGoingOnBatteries(VARIANT_FALSE);
-    settings->put_MultipleInstances(TASK_INSTANCES_IGNORE_NEW);
+    if (FAILED(settings->put_Enabled(VARIANT_TRUE))) return false;
+    if (FAILED(settings->put_DisallowStartIfOnBatteries(VARIANT_FALSE))) return false;
+    if (FAILED(settings->put_StopIfGoingOnBatteries(VARIANT_FALSE))) return false;
+    if (FAILED(settings->put_MultipleInstances(TASK_INSTANCES_IGNORE_NEW))) return false;
     BstrGuard noLimit(L"PT0S");
-    settings->put_ExecutionTimeLimit(noLimit.value);
+    if (!noLimit.value || FAILED(settings->put_ExecutionTimeLimit(noLimit.value))) return false;
 
     ComPtr<ITriggerCollection> triggers;
     if (FAILED(taskDef->get_Triggers(triggers.Put())) || !triggers) return false;
@@ -230,8 +230,8 @@ bool SetElevatedStartupTaskEnabled(bool enable, const std::wstring& exePath) {
         return false;
     }
     BstrGuard trigId(L"RamRocketLogon");
-    logonTrigger->put_Id(trigId.value);
-    logonTrigger->put_Enabled(VARIANT_TRUE);
+    if (!trigId.value || FAILED(logonTrigger->put_Id(trigId.value))) return false;
+    if (FAILED(logonTrigger->put_Enabled(VARIANT_TRUE))) return false;
 
     ComPtr<IActionCollection> actions;
     if (FAILED(taskDef->get_Actions(actions.Put())) || !actions) return false;
@@ -245,12 +245,12 @@ bool SetElevatedStartupTaskEnabled(bool enable, const std::wstring& exePath) {
     }
 
     BstrGuard pathBstr(cleanPath);
-    if (FAILED(execAction->put_Path(pathBstr.value))) return false;
+    if (!pathBstr.value || FAILED(execAction->put_Path(pathBstr.value))) return false;
 
     const std::wstring workDir = ExtractDirectoryFromPath(cleanPath);
     if (!workDir.empty()) {
         BstrGuard dirBstr(workDir);
-        execAction->put_WorkingDirectory(dirBstr.value);
+        if (!dirBstr.value || FAILED(execAction->put_WorkingDirectory(dirBstr.value))) return false;
     }
 
     VariantGuard empty;
@@ -366,21 +366,75 @@ UpdateCheckResult ParseGitHubReleaseJson(const std::string& json, const Semver& 
     return res;
 }
 
-UpdateCheckResult CheckLatestGitHubRelease(const Semver& currentVersion) {
+bool UpdateCancelState::IsCancelled() {
+    std::lock_guard<std::mutex> lk(mu);
+    return cancelled;
+}
+
+void UpdateCancelState::Cancel() {
+    HINTERNET toClose = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        cancelled = true;
+        toClose = static_cast<HINTERNET>(activeSession);
+        activeSession = nullptr;
+    }
+    if (toClose) {
+        WinHttpCloseHandle(toClose);
+    }
+}
+
+UpdateCheckResult CheckLatestGitHubRelease(const Semver& currentVersion, UpdateCancelState* cancel) {
     UpdateCheckResult res{};
-    WinHttpHandle session{WinHttpOpen(L"RamRocket-UpdateCheck",
-                                      WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                                      WINHTTP_NO_PROXY_NAME,
-                                      WINHTTP_NO_PROXY_BYPASS, 0)};
-    if (!session.h) {
+    if (cancel && cancel->IsCancelled()) {
+        res.error = "Update check cancelled.";
+        return res;
+    }
+
+    HINTERNET rawSession = WinHttpOpen(L"RamRocket-UpdateCheck",
+                                       WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                       WINHTTP_NO_PROXY_NAME,
+                                       WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!rawSession) {
         res.error = "WinHTTP initialization failed.";
         return res;
     }
+
+    // Track session ownership cleanly so Cancel() can abort blocking calls without double-closing.
+    struct CancellableSession {
+        HINTERNET h = nullptr;
+        UpdateCancelState* state = nullptr;
+        ~CancellableSession() {
+            HINTERNET toClose = nullptr;
+            if (state) {
+                std::lock_guard<std::mutex> lk(state->mu);
+                if (state->activeSession == h) {
+                    toClose = h;
+                    state->activeSession = nullptr;
+                }
+            } else {
+                toClose = h;
+            }
+            if (toClose) WinHttpCloseHandle(toClose);
+        }
+    };
+
+    if (cancel) {
+        std::lock_guard<std::mutex> lk(cancel->mu);
+        if (cancel->cancelled) {
+            WinHttpCloseHandle(rawSession);
+            res.error = "Update check cancelled.";
+            return res;
+        }
+        cancel->activeSession = rawSession;
+    }
+    CancellableSession session{rawSession, cancel};
+
     WinHttpSetTimeouts(session.h, 5000, 5000, 5000, 5000);
 
     WinHttpHandle connect{WinHttpConnect(session.h, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0)};
     if (!connect.h) {
-        res.error = "Could not connect to api.github.com.";
+        res.error = (cancel && cancel->IsCancelled()) ? "Update check cancelled." : "Could not connect to api.github.com.";
         return res;
     }
 
@@ -388,7 +442,7 @@ UpdateCheckResult CheckLatestGitHubRelease(const Semver& currentVersion) {
         connect.h, L"GET", L"/repos/phunguyen2009/RamRocket/releases/latest",
         nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)};
     if (!request.h) {
-        res.error = "Could not create HTTPS request.";
+        res.error = (cancel && cancel->IsCancelled()) ? "Update check cancelled." : "Could not create HTTPS request.";
         return res;
     }
 
@@ -396,7 +450,7 @@ UpdateCheckResult CheckLatestGitHubRelease(const Semver& currentVersion) {
     if (!WinHttpSendRequest(request.h, kHeaders, static_cast<DWORD>(-1),
                             WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
         !WinHttpReceiveResponse(request.h, nullptr)) {
-        res.error = "Could not reach GitHub Releases.";
+        res.error = (cancel && cancel->IsCancelled()) ? "Update check cancelled." : "Could not reach GitHub Releases.";
         return res;
     }
 
@@ -414,6 +468,10 @@ UpdateCheckResult CheckLatestGitHubRelease(const Semver& currentVersion) {
     std::string body;
     body.reserve(4096);
     for (;;) {
+        if (cancel && cancel->IsCancelled()) {
+            res.error = "Update check cancelled.";
+            return res;
+        }
         DWORD avail = 0;
         if (!WinHttpQueryDataAvailable(request.h, &avail) || avail == 0) break;
         const std::size_t toRead = (std::min)(static_cast<std::size_t>(avail), kMaxBytes - body.size());
@@ -427,6 +485,10 @@ UpdateCheckResult CheckLatestGitHubRelease(const Semver& currentVersion) {
         if (body.size() >= kMaxBytes) break;
     }
 
+    if (cancel && cancel->IsCancelled()) {
+        res.error = "Update check cancelled.";
+        return res;
+    }
     return ParseGitHubReleaseJson(body, currentVersion);
 }
 

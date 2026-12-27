@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace ramrocket {
@@ -66,7 +67,7 @@ private:
     std::vector<unsigned char> gpuBuffer_;
 
     bool hasPrevNet_ = false;
-    std::uint64_t prevNetBytes_ = 0;
+    std::unordered_map<std::uint64_t, std::uint64_t> prevNetByLuid_;
     std::uint64_t prevNetTickMs_ = 0;
 
     bool hasPrevCpu_ = false;

@@ -141,6 +141,13 @@ bool ShouldUsePerPidTrim(const CleanOptions& options) {
     return options.skipForegroundApp || !options.excludeProcessKeys.empty();
 }
 
+DWORD ResolveSkipForegroundPid(bool skipEnabled, DWORD fgPid, DWORD selfPid, DWORD fallbackExternalPid) {
+    if (!skipEnabled) return 0;
+    if (fgPid != 0 && fgPid != selfPid) return fgPid;
+    if (fallbackExternalPid != 0 && fallbackExternalPid != selfPid) return fallbackExternalPid;
+    return 0;
+}
+
 bool IsProtectedSystemProcess(const std::string& procKey) {
     const std::string k = NormalizeProcessNameKey(procKey);
     if (k.empty()) return true;
@@ -153,6 +160,10 @@ bool IsProtectedSystemProcess(const std::string& procKey) {
         if (k == p) return true;
     }
     return false;
+}
+
+bool ShouldAllowProcessGroupTrim(const std::string& procKey) {
+    return !IsProtectedSystemProcess(procKey);
 }
 
 bool IsProcessElevated() {
@@ -224,7 +235,7 @@ CleanReport ExecuteProcessGroupTrim(const std::string& procKey) {
     CleanReport report{};
     report.isElevated = IsProcessElevated();
     const std::string target = NormalizeProcessNameKey(procKey);
-    if (target.empty()) return report;
+    if (!ShouldAllowProcessGroupTrim(target)) return report;
 
     const QuickMemState before = ReadQuickMemState();
     report.beforeRamPct = before.ramPct;
@@ -297,7 +308,7 @@ int TerminateProcessGroup(const std::string& procKey) {
 
             // Verify live image basename matches target to prevent PID reuse races.
             wchar_t pathBuf[1024]{};
-            DWORD pathLen = ARRAYSIZE(pathBuf);
+            DWORD pathLen = static_cast<DWORD>(ARRAYSIZE(pathBuf));
             if (!QueryFullProcessImageNameW(proc.h, 0, pathBuf, &pathLen) || pathLen == 0) {
                 continue;
             }

@@ -178,7 +178,7 @@ void SystemMetricsCollector::SetThirdMetricMode(ThirdMetricMode mode) {
         CloseGpuQuery();
     }
     hasPrevNet_ = false;
-    prevNetBytes_ = 0;
+    prevNetByLuid_.clear();
     prevNetTickMs_ = 0;
 }
 
@@ -228,25 +228,28 @@ std::uint64_t SystemMetricsCollector::SampleNetBytesPerSec() {
     if (GetIfTable2(&table) != NO_ERROR || !table) {
         return 0;
     }
-    std::uint64_t totalOctets = 0;
+    std::vector<NetAdapterSample> samples;
+    samples.reserve(table->NumEntries);
     for (ULONG i = 0; i < table->NumEntries; ++i) {
         const MIB_IF_ROW2& row = table->Table[i];
         if (row.OperStatus != IfOperStatusUp) continue;
         if (row.Type == IF_TYPE_SOFTWARE_LOOPBACK || row.Type == IF_TYPE_TUNNEL) continue;
         if (row.InterfaceAndOperStatusFlags.FilterInterface) continue;
         if (!row.InterfaceAndOperStatusFlags.HardwareInterface) continue;
-        totalOctets += static_cast<std::uint64_t>(row.InOctets) + static_cast<std::uint64_t>(row.OutOctets);
+        samples.push_back({
+            static_cast<std::uint64_t>(row.InterfaceLuid.Value),
+            static_cast<std::uint64_t>(row.InOctets) + static_cast<std::uint64_t>(row.OutOctets)
+        });
     }
     FreeMibTable(table);
 
+    const std::uint64_t deltaBytes = ComputePerAdapterNetDelta(prevNetByLuid_, samples.data(), samples.size());
     const std::uint64_t nowMs = GetTickCount64();
     std::uint64_t rate = 0;
-    if (hasPrevNet_ && nowMs > prevNetTickMs_ && totalOctets >= prevNetBytes_) {
-        const std::uint64_t deltaBytes = totalOctets - prevNetBytes_;
+    if (hasPrevNet_ && nowMs > prevNetTickMs_) {
         const std::uint64_t deltaMs = nowMs - prevNetTickMs_;
         rate = static_cast<std::uint64_t>((static_cast<double>(deltaBytes) * 1000.0) / static_cast<double>(deltaMs));
     }
-    prevNetBytes_ = totalOctets;
     prevNetTickMs_ = nowMs;
     hasPrevNet_ = true;
     return rate;

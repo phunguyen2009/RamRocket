@@ -13,6 +13,7 @@
 #include <windows.h>
 
 #include <chrono>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -118,7 +119,9 @@ private:
     std::thread cleanThread_;
     bool checkingUpdates_ = false;
     UpdateCheckResult pendingUpdateResult_{};
+    std::shared_ptr<UpdateCancelState> updateCancel_;
     std::thread updateThread_;
+    HWND lastExternalFg_ = nullptr;
     HANDLE themeWatchStopEvent_ = nullptr;
     std::thread themeWatchThread_;
     bool hotkeyRegistered_ = false;

@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <limits>
 #include <string>
+#include <unordered_map>
 
 namespace {
 
@@ -89,6 +90,20 @@ void TestMetricsMath() {
     CHECK(n1m > n10k && n1m >= 50 && n1m <= 75);
     CHECK(n100m == 100);
 
+    // Fix #3: per-LUID network delta prevents fake multi-GB/s spike on NIC reconnect
+    std::unordered_map<std::uint64_t, std::uint64_t> netPrev;
+    const NetAdapterSample tick1[] = {{1001ULL, 50000000000ULL}};
+    CHECK(ComputePerAdapterNetDelta(netPrev, tick1, 1) == 0);
+    const NetAdapterSample tick2[] = {{1001ULL, 50001000000ULL}};
+    CHECK(ComputePerAdapterNetDelta(netPrev, tick2, 1) == 1000000ULL);
+    // NIC 2002 reconnects with 80 GB lifetime octets -> must contribute 0 on first appearance
+    const NetAdapterSample tick3[] = {{1001ULL, 50001500000ULL}, {2002ULL, 80000000000ULL}};
+    CHECK(ComputePerAdapterNetDelta(netPrev, tick3, 2) == 500000ULL);
+    // NIC 2002 disappears and NIC 1001 counter rolls back -> 0 delta and LUID 2002 pruned
+    const NetAdapterSample tick4[] = {{1001ULL, 100ULL}};
+    CHECK(ComputePerAdapterNetDelta(netPrev, tick4, 1) == 0);
+    CHECK(netPrev.size() == 1);
+
     // Semver parsing & comparison for manual update check
     const Semver v141 = ParseSemver("v1.4.1");
     const Semver v150 = ParseSemver("1.5.0");
@@ -130,6 +145,12 @@ void TestMetricsMath() {
     const UpdateCheckResult upAuthorFirst = ParseGitHubReleaseJson(authorFirstJson, v150);
     CHECK(upAuthorFirst.ok && upAuthorFirst.hasUpdate &&
           upAuthorFirst.releaseUrl == "https://github.com/phunguyen2009/RamRocket/releases/tag/v1.6.0");
+
+    // Fix #4: pre-cancelled UpdateCancelState aborts CheckLatestGitHubRelease immediately
+    UpdateCancelState cancelState;
+    cancelState.Cancel();
+    const UpdateCheckResult upCancelled = CheckLatestGitHubRelease(v150, &cancelState);
+    CHECK(!upCancelled.ok);
 }
 
 void TestClampingAndMidScreenDrawer() {
@@ -254,6 +275,19 @@ void TestConfigParser() {
     CleanOptions withExcl{};
     withExcl.excludeProcessKeys = {"obs64"};
     CHECK(ShouldUsePerPidTrim(withExcl));
+
+    // Fix #1: Skip Active Window falls back to last external foreground PID when widget itself is active
+    CHECK(ResolveSkipForegroundPid(false, 9000, 1000, 4242) == 0);
+    CHECK(ResolveSkipForegroundPid(true, 9000, 1000, 4242) == 9000);
+    CHECK(ResolveSkipForegroundPid(true, 1000, 1000, 4242) == 4242);
+    CHECK(ResolveSkipForegroundPid(true, 0, 1000, 4242) == 4242);
+    CHECK(ResolveSkipForegroundPid(true, 1000, 1000, 1000) == 0);
+
+    // Fix #6: per-process group trim must refuse protected OS processes
+    CHECK(!ShouldAllowProcessGroupTrim("dwm"));
+    CHECK(!ShouldAllowProcessGroupTrim("svchost.exe"));
+    CHECK(!ShouldAllowProcessGroupTrim("RamRocket"));
+    CHECK(ShouldAllowProcessGroupTrim("chrome"));
 
     // Review Focus #2: critical OS processes & RamRocket itself cannot be terminated
     CHECK(IsProtectedSystemProcess(""));

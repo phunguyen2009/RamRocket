@@ -33,7 +33,9 @@ struct CleanReport {
 };
 
 bool ShouldUsePerPidTrim(const CleanOptions& options);
+DWORD ResolveSkipForegroundPid(bool skipEnabled, DWORD fgPid, DWORD selfPid, DWORD fallbackExternalPid);
 bool IsProtectedSystemProcess(const std::string& procKey);
+bool ShouldAllowProcessGroupTrim(const std::string& procKey);
 bool IsProcessElevated();
 bool RestartProcessElevated(HWND ownerWindow);
 CleanReport ExecuteMemoryClean(const CleanOptions& options);
