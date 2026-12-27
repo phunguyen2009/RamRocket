@@ -11,6 +11,7 @@ namespace ramrocket {
 
 struct ProcessRamEntry {
     std::wstring displayName;
+    std::string processKey;
     std::uint64_t workingSetBytes = 0;
     int instanceCount = 0;
 };

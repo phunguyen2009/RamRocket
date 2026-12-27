@@ -16,6 +16,7 @@ constexpr UINT_PTR kTimerMetrics = 1;
 constexpr UINT_PTR kTimerToast = 2;
 constexpr UINT_PTR kTimerAnim = 3;
 constexpr UINT_PTR kTimerThemesDebounce = 4;
+constexpr UINT_PTR kTimerProcFeedback = 5;
 
 constexpr UINT kTrayIconId = 1001;
 constexpr UINT kAppIconResId = 101;
@@ -54,6 +55,10 @@ constexpr int kAutoCleanThresholds[] = {75, 80, 85, 90, 95};
 
 constexpr UINT kCmdThemeBase = 2200;
 constexpr UINT kCmdThemeMax = 2327;
+
+constexpr UINT kCmdProcTrim = 2401;
+constexpr UINT kCmdProcToggleExclude = 2402;
+constexpr UINT kCmdProcKill = 2403;
 
 using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
 
@@ -344,13 +349,32 @@ LRESULT WidgetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_RBUTTONUP: {
             POINT pt{};
             GetCursorPos(&pt);
+            const int cx = static_cast<short>(LOWORD(lParam));
+            const int cy = static_cast<short>(HIWORD(lParam));
+            if (panelMode_ == PanelMode::Expanded) {
+                const HitZone hz = HitTestLayout(layout_, cx, cy);
+                int procIdx = -1;
+                if (hz == HitZone::TopProc0) procIdx = 0;
+                else if (hz == HitZone::TopProc1) procIdx = 1;
+                else if (hz == HitZone::TopProc2) procIdx = 2;
+                else if (hz == HitZone::TopProc3) procIdx = 3;
+                if (procIdx >= 0 && static_cast<std::size_t>(procIdx) < state_.snapshot.topProcesses.size()) {
+                    const ProcessRamEntry entry = state_.snapshot.topProcesses[static_cast<std::size_t>(procIdx)];
+                    OnProcessContextMenu(pt, entry);
+                    return 0;
+                }
+            }
             OnContextMenu(pt);
             return 0;
         }
 
         case WM_SETCURSOR:
             if (LOWORD(lParam) == HTCLIENT) {
-                const bool clickable = (state_.hovered != HitZone::None && state_.hovered != HitZone::PillDrag);
+                bool clickable = (state_.hovered != HitZone::None && state_.hovered != HitZone::PillDrag);
+                if (state_.hovered == HitZone::TopProc0 && state_.snapshot.topProcesses.size() < 1) clickable = false;
+                if (state_.hovered == HitZone::TopProc1 && state_.snapshot.topProcesses.size() < 2) clickable = false;
+                if (state_.hovered == HitZone::TopProc2 && state_.snapshot.topProcesses.size() < 3) clickable = false;
+                if (state_.hovered == HitZone::TopProc3 && state_.snapshot.topProcesses.size() < 4) clickable = false;
                 SetCursor(LoadCursorW(nullptr, clickable ? IDC_HAND : IDC_ARROW));
                 return TRUE;
             }
@@ -415,6 +439,10 @@ LRESULT WidgetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             OnCleanFinished();
             return 0;
 
+        case WM_APP_PROC_TRIM_DONE:
+            OnProcessTrimFinished();
+            return 0;
+
         case WM_APP_THEMES_CHANGED:
             SetTimer(hwnd_, kTimerThemesDebounce, 200, nullptr);
             return 0;
@@ -428,6 +456,7 @@ LRESULT WidgetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             KillTimer(hwnd_, kTimerToast);
             KillTimer(hwnd_, kTimerAnim);
             KillTimer(hwnd_, kTimerThemesDebounce);
+            KillTimer(hwnd_, kTimerProcFeedback);
             if (hotkeyRegistered_) {
                 UnregisterHotKey(hwnd_, kHotkeyCleanId);
                 hotkeyRegistered_ = false;
@@ -547,6 +576,10 @@ void WidgetWindow::OnTimer(UINT_PTR timerId) {
         ClampPositionAndUpdateLayout();
         UpdateTrayIcon(true);
         RenderNow();
+    } else if (timerId == kTimerProcFeedback) {
+        KillTimer(hwnd_, kTimerProcFeedback);
+        state_.procFeedbackText.clear();
+        RenderNow();
     }
 }
 
@@ -658,6 +691,18 @@ void WidgetWindow::OnLButtonDown(int x, int y) {
             SaveConfig(config_);
             RenderNow();
             break;
+
+        case HitZone::TopProc0:
+        case HitZone::TopProc1:
+        case HitZone::TopProc2:
+        case HitZone::TopProc3: {
+            const std::size_t idx = (hz == HitZone::TopProc0) ? 0
+                                    : (hz == HitZone::TopProc1 ? 1 : (hz == HitZone::TopProc2 ? 2 : 3));
+            if (idx < state_.snapshot.topProcesses.size()) {
+                TriggerProcessTrim(state_.snapshot.topProcesses[idx]);
+            }
+            break;
+        }
 
         case HitZone::ActionTopmost:
             config_.alwaysOnTop = !config_.alwaysOnTop;
@@ -821,6 +866,111 @@ void WidgetWindow::OnContextMenu(POINT screenPt) {
                    screenPt.x, screenPt.y, 0, hwnd_, nullptr);
     PostMessageW(hwnd_, WM_NULL, 0, 0);
     DestroyMenu(menu);
+}
+
+void WidgetWindow::OnProcessContextMenu(POINT screenPt, const ProcessRamEntry& entry) {
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+
+    const std::wstring safeName = EscapeMenuText(entry.displayName);
+    const std::wstring trimLbl = L"Trim " + safeName + L" Only";
+    const bool isExcl = IsProcessExcluded(entry.processKey, config_.excludeProcesses);
+    const std::wstring exclLbl = L"Exclude " + safeName + L" from Trim";
+    const bool isProt = IsProtectedSystemProcess(entry.processKey);
+    const std::wstring killLbl = L"End " + safeName + (entry.instanceCount > 1 ? L" Processes..." : L" Process...");
+
+    AppendMenuW(menu, MF_STRING, kCmdProcTrim, trimLbl.c_str());
+    AppendMenuW(menu, MF_STRING | (isExcl ? MF_CHECKED : 0), kCmdProcToggleExclude, exclLbl.c_str());
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING | (isProt ? MF_GRAYED : 0), kCmdProcKill, killLbl.c_str());
+
+    SetForegroundWindow(hwnd_);
+    const UINT chosen = static_cast<UINT>(TrackPopupMenu(
+        menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN | TPM_LEFTALIGN,
+        screenPt.x, screenPt.y, 0, hwnd_, nullptr));
+    PostMessageW(hwnd_, WM_NULL, 0, 0);
+    DestroyMenu(menu);
+
+    if (chosen == kCmdProcTrim) {
+        TriggerProcessTrim(entry);
+    } else if (chosen == kCmdProcToggleExclude) {
+        ToggleExcludeProcess(entry.processKey);
+    } else if (chosen == kCmdProcKill && !isProt) {
+        const std::wstring prompt =
+            L"End all running \"" + entry.displayName + L"\" process(es)?\nUnsaved work in this application will be lost.";
+        const int ans = MessageBoxW(hwnd_, prompt.c_str(), L"RamRocket — End Process",
+                                    MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST);
+        if (ans == IDYES) {
+            const int killed = TerminateProcessGroup(entry.processKey);
+            state_.snapshot = collector_.Sample(panelMode_ == PanelMode::Expanded);
+            wchar_t fb[64]{};
+            if (killed > 0) {
+                std::swprintf(fb, 64, L"ENDED %d PROC%ls", killed, killed > 1 ? L"S" : L"");
+            } else {
+                std::swprintf(fb, 64, L"END DENIED");
+            }
+            state_.procFeedbackText = fb;
+            SetTimer(hwnd_, kTimerProcFeedback, 3000, nullptr);
+            UpdateTrayIcon(false);
+            RenderNow();
+        }
+    }
+}
+
+void WidgetWindow::ToggleExcludeProcess(const std::string& procKey) {
+    const std::string key = NormalizeProcessNameKey(procKey);
+    if (key.empty()) return;
+    auto it = std::find(config_.excludeProcesses.begin(), config_.excludeProcesses.end(), key);
+    if (it != config_.excludeProcesses.end()) {
+        config_.excludeProcesses.erase(it);
+    } else if (config_.excludeProcesses.size() < 32) {
+        config_.excludeProcesses.push_back(key);
+    }
+    SaveConfig(config_);
+    RenderNow();
+}
+
+void WidgetWindow::TriggerProcessTrim(const ProcessRamEntry& entry) {
+    if (cleaning_ || entry.processKey.empty()) return;
+    if (cleanThread_.joinable()) {
+        cleanThread_.join();
+    }
+
+    cleaning_ = true;
+    state_.isCleaning = true;
+    state_.animFrame = 0;
+    pendingProcTrimName_ = entry.displayName;
+    SetTimer(hwnd_, kTimerAnim, 45, nullptr);
+    RenderNow();
+
+    const std::string key = entry.processKey;
+    HWND targetHwnd = hwnd_;
+    cleanThread_ = std::thread([this, key, targetHwnd]() {
+        pendingCleanReport_ = ExecuteProcessGroupTrim(key);
+        PostMessageW(targetHwnd, WM_APP_PROC_TRIM_DONE, 0, 0);
+    });
+}
+
+void WidgetWindow::OnProcessTrimFinished() {
+    if (cleanThread_.joinable()) {
+        cleanThread_.join();
+    }
+    KillTimer(hwnd_, kTimerAnim);
+    cleaning_ = false;
+    state_.isCleaning = false;
+    state_.lastClean = pendingCleanReport_;
+
+    state_.snapshot = collector_.Sample(panelMode_ == PanelMode::Expanded);
+    PushHistorySample(state_.snapshot);
+    UpdateTrayIcon(false);
+
+    if (pendingCleanReport_.trimmedProcessCount > 0) {
+        state_.procFeedbackText = L"TRIM -" + FormatBytesCompact(pendingCleanReport_.freedInUseBytes);
+    } else {
+        state_.procFeedbackText = L"ACCESS DENIED";
+    }
+    SetTimer(hwnd_, kTimerProcFeedback, 3000, nullptr);
+    RenderNow();
 }
 
 void WidgetWindow::OnCommand(UINT cmdId) {

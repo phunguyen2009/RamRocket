@@ -183,6 +183,23 @@ void TestConfigParser() {
     withExcl.excludeProcessKeys = {"obs64"};
     CHECK(ShouldUsePerPidTrim(withExcl));
 
+    // Review Focus #2: critical OS processes & RamRocket itself cannot be terminated
+    CHECK(IsProtectedSystemProcess(""));
+    CHECK(IsProtectedSystemProcess("system"));
+    CHECK(IsProtectedSystemProcess("idle"));
+    CHECK(IsProtectedSystemProcess("csrss.exe"));
+    CHECK(IsProtectedSystemProcess("LSASS"));
+    CHECK(IsProtectedSystemProcess("smss"));
+    CHECK(IsProtectedSystemProcess("wininit"));
+    CHECK(IsProtectedSystemProcess("winlogon"));
+    CHECK(IsProtectedSystemProcess("services"));
+    CHECK(IsProtectedSystemProcess("dwm"));
+    CHECK(IsProtectedSystemProcess("svchost"));
+    CHECK(IsProtectedSystemProcess("RamRocket.exe"));
+    CHECK(!IsProtectedSystemProcess("chrome"));
+    CHECK(!IsProtectedSystemProcess("Code.exe"));
+    CHECK(!IsProtectedSystemProcess("notepad"));
+
     // Click-through WS_EX_TRANSPARENT style helper preserves all unrelated ex-style bits
     const DWORD baseEx = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     const DWORD withCt = ApplyClickThroughExStyle(baseEx, true);
@@ -366,6 +383,17 @@ void TestLayoutAndHitTesting() {
                 CHECK(hitCenter(l.chkWorkingSetRect) == HitZone::ToggleWorkingSet);
                 CHECK(hitCenter(l.chkStandbyRect) == HitZone::ToggleStandby);
                 CHECK(hitCenter(l.chkModifiedRect) == HitZone::ToggleModified);
+                const HitZone procZones[4] = {
+                    HitZone::TopProc0, HitZone::TopProc1, HitZone::TopProc2, HitZone::TopProc3
+                };
+                for (int pi = 0; pi < 4; ++pi) {
+                    CHECK(l.topProcRects[pi].w > 0 && l.topProcRects[pi].h > 0);
+                    CHECK(l.topProcRects[pi].y + l.topProcRects[pi].h <= l.drawerDivY2);
+                    if (pi > 0) {
+                        CHECK(l.topProcRects[pi].y >= l.topProcRects[pi - 1].y + l.topProcRects[pi - 1].h);
+                    }
+                    CHECK(hitCenter(l.topProcRects[pi]) == procZones[pi]);
+                }
                 CHECK(hitCenter(l.btnTopmostRect) == HitZone::ActionTopmost);
                 CHECK(hitCenter(l.btnAutoCleanRect) == HitZone::ActionAutoClean);
                 CHECK(hitCenter(l.btnAdminRect) == HitZone::ActionAdmin);
@@ -389,6 +417,7 @@ void TestLiveSystemMetricsSmoke() {
     // Confirms PROCESS_QUERY_LIMITED_INFORMATION alone returns live processes on Windows 10/11
     CHECK(!snap.topProcesses.empty());
     CHECK(snap.topProcesses[0].workingSetBytes > 0);
+    CHECK(!snap.topProcesses[0].processKey.empty());
 }
 
 } // namespace

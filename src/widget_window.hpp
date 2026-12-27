@@ -22,6 +22,7 @@ constexpr UINT WM_APP_TRAY_ICON = WM_APP + 1;
 constexpr UINT WM_APP_CLEAN_DONE = WM_APP + 2;
 constexpr UINT WM_APP_BRING_TO_FRONT = WM_APP + 3;
 constexpr UINT WM_APP_THEMES_CHANGED = WM_APP + 4;
+constexpr UINT WM_APP_PROC_TRIM_DONE = WM_APP + 5;
 
 class WidgetWindow {
 public:
@@ -59,10 +60,14 @@ private:
     void OnLButtonUp(int x, int y);
     void OnMouseWheel(short delta, WPARAM keys);
     void OnContextMenu(POINT screenPt);
+    void OnProcessContextMenu(POINT screenPt, const ProcessRamEntry& entry);
     void OnCommand(UINT cmdId);
 
     void TriggerClean();
     void OnCleanFinished();
+    void TriggerProcessTrim(const ProcessRamEntry& entry);
+    void OnProcessTrimFinished();
+    void ToggleExcludeProcess(const std::string& procKey);
 
     void StartThemeWatcher();
     void StopThemeWatcher();
@@ -105,6 +110,7 @@ private:
 
     bool cleaning_ = false;
     CleanReport pendingCleanReport_{};
+    std::wstring pendingProcTrimName_;
     std::thread cleanThread_;
     HANDLE themeWatchStopEvent_ = nullptr;
     std::thread themeWatchThread_;

@@ -37,6 +37,17 @@ std::wstring NormalizeProcessName(const wchar_t* exeFile, std::wstring& lowerKey
     return display;
 }
 
+std::string WideToUtf8Key(const std::wstring& w) {
+    if (w.empty()) return {};
+    const int needed = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()),
+                                           nullptr, 0, nullptr, nullptr);
+    if (needed <= 0) return {};
+    std::string out(static_cast<std::size_t>(needed), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()),
+                        out.data(), needed, nullptr, nullptr);
+    return NormalizeProcessNameKey(out);
+}
+
 std::vector<ProcessRamEntry> QueryTopProcesses(std::size_t maxCount) {
     ScopedHandle snap{CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
     if (!snap.h || snap.h == INVALID_HANDLE_VALUE) {
@@ -67,6 +78,7 @@ std::vector<ProcessRamEntry> QueryTopProcesses(std::size_t maxCount) {
             auto& entry = grouped[key];
             if (entry.displayName.empty()) {
                 entry.displayName = std::move(disp);
+                entry.processKey = WideToUtf8Key(key);
             }
             const std::uint64_t memBytes = (pmc.PrivateUsage > 0)
                                                ? static_cast<std::uint64_t>(pmc.PrivateUsage)

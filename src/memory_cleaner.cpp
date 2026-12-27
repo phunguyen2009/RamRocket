@@ -9,6 +9,8 @@
 #include <shellapi.h>
 #include <tlhelp32.h>
 
+#include <cwchar>
+
 namespace ramrocket {
 
 namespace {
@@ -139,6 +141,20 @@ bool ShouldUsePerPidTrim(const CleanOptions& options) {
     return options.skipForegroundApp || !options.excludeProcessKeys.empty();
 }
 
+bool IsProtectedSystemProcess(const std::string& procKey) {
+    const std::string k = NormalizeProcessNameKey(procKey);
+    if (k.empty()) return true;
+    static const char* const kProtected[] = {
+        "system", "idle", "system idle process", "registry", "memory compression",
+        "smss", "csrss", "wininit", "winlogon", "services", "lsass", "lsm",
+        "dwm", "svchost", "fontdrvhost", "sihost", "ramrocket"
+    };
+    for (const char* p : kProtected) {
+        if (k == p) return true;
+    }
+    return false;
+}
+
 bool IsProcessElevated() {
     HANDLE rawToken = nullptr;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &rawToken)) {
@@ -202,6 +218,101 @@ CleanReport ExecuteMemoryClean(const CleanOptions& options) {
     report.freedCacheBytes = ComputeFreedBytes(before.cacheBytes, after.cacheBytes);
 
     return report;
+}
+
+CleanReport ExecuteProcessGroupTrim(const std::string& procKey) {
+    CleanReport report{};
+    report.isElevated = IsProcessElevated();
+    const std::string target = NormalizeProcessNameKey(procKey);
+    if (target.empty()) return report;
+
+    const QuickMemState before = ReadQuickMemState();
+    report.beforeRamPct = before.ramPct;
+
+    if (report.isElevated) {
+        EnableTokenPrivilege(SE_DEBUG_NAME);
+    }
+
+    ScopedHandle snap{CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
+    if (snap.h && snap.h != INVALID_HANDLE_VALUE) {
+        const DWORD selfPid = GetCurrentProcessId();
+        PROCESSENTRY32W pe{};
+        pe.dwSize = sizeof(pe);
+        if (Process32FirstW(snap.h, &pe)) {
+            do {
+                if (pe.th32ProcessID == 0 || pe.th32ProcessID == 4 || pe.th32ProcessID == selfPid) {
+                    continue;
+                }
+                if (WideExeToProcessKey(pe.szExeFile) != target) {
+                    continue;
+                }
+                ScopedHandle proc{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA,
+                                              FALSE, pe.th32ProcessID)};
+                if (!proc.h) continue;
+                if (EmptyWorkingSet(proc.h) != FALSE) {
+                    ++report.trimmedProcessCount;
+                }
+            } while (Process32NextW(snap.h, &pe));
+        }
+    }
+
+    Sleep(120);
+    const QuickMemState after = ReadQuickMemState();
+    report.afterRamPct = after.ramPct;
+    report.freedInUseBytes = ComputeFreedBytes(before.inUseBytes, after.inUseBytes);
+    report.freedCacheBytes = ComputeFreedBytes(before.cacheBytes, after.cacheBytes);
+    return report;
+}
+
+int TerminateProcessGroup(const std::string& procKey) {
+    const std::string target = NormalizeProcessNameKey(procKey);
+    if (IsProtectedSystemProcess(target)) {
+        return 0;
+    }
+
+    if (IsProcessElevated()) {
+        EnableTokenPrivilege(SE_DEBUG_NAME);
+    }
+
+    ScopedHandle snap{CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
+    if (!snap.h || snap.h == INVALID_HANDLE_VALUE) {
+        return 0;
+    }
+
+    const DWORD selfPid = GetCurrentProcessId();
+    int terminated = 0;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap.h, &pe)) {
+        do {
+            if (pe.th32ProcessID == 0 || pe.th32ProcessID == 4 || pe.th32ProcessID == selfPid) {
+                continue;
+            }
+            if (WideExeToProcessKey(pe.szExeFile) != target) {
+                continue;
+            }
+            ScopedHandle proc{OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+                                          FALSE, pe.th32ProcessID)};
+            if (!proc.h) continue;
+
+            // Verify live image basename matches target to prevent PID reuse races.
+            wchar_t pathBuf[1024]{};
+            DWORD pathLen = ARRAYSIZE(pathBuf);
+            if (!QueryFullProcessImageNameW(proc.h, 0, pathBuf, &pathLen) || pathLen == 0) {
+                continue;
+            }
+            const wchar_t* slash = std::wcsrchr(pathBuf, L'\\');
+            const wchar_t* baseName = slash ? (slash + 1) : pathBuf;
+            if (WideExeToProcessKey(baseName) != target) {
+                continue;
+            }
+
+            if (TerminateProcess(proc.h, 1) != FALSE) {
+                ++terminated;
+            }
+        } while (Process32NextW(snap.h, &pe));
+    }
+    return terminated;
 }
 
 } // namespace ramrocket

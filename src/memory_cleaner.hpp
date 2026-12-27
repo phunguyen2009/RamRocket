@@ -33,8 +33,11 @@ struct CleanReport {
 };
 
 bool ShouldUsePerPidTrim(const CleanOptions& options);
+bool IsProtectedSystemProcess(const std::string& procKey);
 bool IsProcessElevated();
 bool RestartProcessElevated(HWND ownerWindow);
 CleanReport ExecuteMemoryClean(const CleanOptions& options);
+CleanReport ExecuteProcessGroupTrim(const std::string& procKey);
+int TerminateProcessGroup(const std::string& procKey);
 
 } // namespace ramrocket

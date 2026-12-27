@@ -38,6 +38,10 @@ enum class HitZone {
     ToggleWorkingSet,
     ToggleStandby,
     ToggleModified,
+    TopProc0,
+    TopProc1,
+    TopProc2,
+    TopProc3,
     ActionTopmost,
     ActionAutoClean,
     ActionAdmin,
@@ -75,6 +79,7 @@ struct WidgetLayout {
     int drawerMemY = 0;
     int drawerDivY1 = 0;
     int drawerTopProcsY = 0;
+    RectI topProcRects[4]{};
     int drawerDivY2 = 0;
 
     RectI chkWorkingSetRect{};
@@ -102,6 +107,7 @@ struct RenderState {
     bool isCleaning = false;
     int animFrame = 0;
     HitZone hovered = HitZone::None;
+    std::wstring procFeedbackText;
 };
 
 WidgetLayout ComputeWidgetLayout(float dpiScale, PanelMode mode, bool openBelow, const Theme& theme);

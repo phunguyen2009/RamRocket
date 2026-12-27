@@ -536,6 +536,20 @@ void DrawExpandedShapes(Gdiplus::Graphics& g, const WidgetLayout& l, const Rende
     g.DrawLine(&sepPen, divX1, l.drawerDivY2, divX2, l.drawerDivY2);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
 
+    const HitZone procZones[4] = {
+        HitZone::TopProc0, HitZone::TopProc1, HitZone::TopProc2, HitZone::TopProc3
+    };
+    for (std::size_t pi = 0; pi < 4; ++pi) {
+        if (st.hovered == procZones[pi] && pi < st.snapshot.topProcesses.size()) {
+            const RectI& pr = l.topProcRects[pi];
+            Gdiplus::GraphicsPath hp;
+            AddRoundedRectPath(hp, static_cast<float>(pr.x), static_cast<float>(pr.y),
+                               static_cast<float>(pr.w), static_cast<float>(pr.h), 4.0f * sc);
+            Gdiplus::SolidBrush hb(WithAlpha(t.accent, 36, alphaScale));
+            g.FillPath(&hb, &hp);
+        }
+    }
+
     DrawCheckboxShape(g, l.chkWorkingSetRect, st.config.trimWorkingSets,
                       st.hovered == HitZone::ToggleWorkingSet, t, sc, alphaScale);
     DrawCheckboxShape(g, l.chkStandbyRect, st.config.purgeStandbyList,
@@ -813,22 +827,34 @@ void DrawExpandedTexts(const ClearTypeTarget& ct, const WidgetLayout& l, const R
     drawStatRow(L"System Cache", FormatBytesCompact(st.snapshot.systemCacheBytes));
 
     curY = l.drawerTopProcsY;
-    ct.Draw(f.tiny, t.accent, L"TOP PROCESSES", {padX, curY, innerW, hdrH}, DT_LEFT | DT_VCENTER);
+    ct.Draw(f.tiny, t.accent, L"TOP PROCESSES", {padX, curY, innerW / 2, hdrH}, DT_LEFT | DT_VCENTER);
+    if (!st.procFeedbackText.empty()) {
+        ct.Draw(f.tiny, t.okColor, st.procFeedbackText.c_str(),
+                {padX + innerW * 38 / 100, curY, innerW - innerW * 38 / 100, hdrH},
+                DT_RIGHT | DT_VCENTER | DT_END_ELLIPSIS);
+    }
     curY += S(16.0f, sc);
 
     const int procRowH = S(15.0f, sc);
-    const int memColW = S(64.0f, sc);
+    const int memColW = S(60.0f, sc);
+    const int exclW = S(34.0f, sc);
     for (std::size_t i = 0; i < 4; ++i) {
         if (i < st.snapshot.topProcesses.size()) {
             const auto& p = st.snapshot.topProcesses[i];
+            const bool isExcl = IsProcessExcluded(p.processKey, st.config.excludeProcesses);
             std::wstring name = p.displayName;
             if (p.instanceCount > 1) {
                 wchar_t cnt[16]{};
                 std::swprintf(cnt, 16, L" (%d)", p.instanceCount);
                 name += cnt;
             }
+            const int rightReserve = memColW + (isExcl ? (exclW + S(4.0f, sc)) : 0);
             ct.Draw(f.body, t.textColor, name.c_str(),
-                    {padX, curY, innerW - memColW - S(6.0f, sc), procRowH}, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+                    {padX, curY, innerW - rightReserve - S(6.0f, sc), procRowH}, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+            if (isExcl) {
+                ct.Draw(f.tiny, t.warnColor, L"EXCL",
+                        {padX + innerW - rightReserve, curY, exclW, procRowH}, DT_RIGHT | DT_VCENTER);
+            }
             const std::wstring mem = FormatBytesCompact(p.workingSetBytes);
             ct.Draw(f.body, t.labelColor, mem.c_str(),
                     {padX + innerW - memColW, curY, memColW, procRowH}, DT_RIGHT | DT_VCENTER);
@@ -1033,6 +1059,12 @@ WidgetLayout ComputeWidgetLayout(float dpiScale, PanelMode mode, bool openBelow,
         l.drawerTopProcsY = l.panelRect.y + S(161.0f, dpiScale);
         l.drawerDivY2 = l.panelRect.y + S(241.0f, dpiScale);
 
+        const int procRowH = S(15.0f, dpiScale);
+        const int procBaseY = l.drawerTopProcsY + S(16.0f, dpiScale);
+        for (int pi = 0; pi < 4; ++pi) {
+            l.topProcRects[pi] = {px, procBaseY + pi * procRowH, pw, procRowH};
+        }
+
         const int rowH = S(22.0f, dpiScale);
         const int chkBaseY = l.panelRect.y + S(246.0f, dpiScale);
 
@@ -1069,6 +1101,10 @@ HitZone HitTestLayout(const WidgetLayout& l, int x, int y) {
         if (l.chkWorkingSetRect.Contains(x, y)) return HitZone::ToggleWorkingSet;
         if (l.chkStandbyRect.Contains(x, y)) return HitZone::ToggleStandby;
         if (l.chkModifiedRect.Contains(x, y)) return HitZone::ToggleModified;
+        if (l.topProcRects[0].Contains(x, y)) return HitZone::TopProc0;
+        if (l.topProcRects[1].Contains(x, y)) return HitZone::TopProc1;
+        if (l.topProcRects[2].Contains(x, y)) return HitZone::TopProc2;
+        if (l.topProcRects[3].Contains(x, y)) return HitZone::TopProc3;
         if (l.btnTopmostRect.Contains(x, y)) return HitZone::ActionTopmost;
         if (l.btnAutoCleanRect.Contains(x, y)) return HitZone::ActionAutoClean;
         if (l.btnAdminRect.Contains(x, y)) return HitZone::ActionAdmin;
