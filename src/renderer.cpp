@@ -671,10 +671,15 @@ void DrawPillShapes(Gdiplus::Graphics& g, const WidgetLayout& l, const RenderSta
     }
 
     // Metric tiles, pixel-crisp vertical dividers & micro progress bars / live sparklines
+    const int thirdPct = (st.config.thirdMetric == ThirdMetricMode::Gpu)
+                             ? st.snapshot.gpuPercent
+                             : ((st.config.thirdMetric == ThirdMetricMode::Net)
+                                    ? ComputeNetSparklinePercent(st.snapshot.netBytesPerSec)
+                                    : st.snapshot.diskPercent);
     const int values[3] = {
         st.snapshot.ramPercent,
         st.snapshot.cpuPercent,
-        st.snapshot.diskPercent
+        thirdPct
     };
     const std::array<std::uint8_t, RenderState::kHistoryLen>* histories[3] = {
         &st.ramHistory,
@@ -702,6 +707,9 @@ void DrawPillShapes(Gdiplus::Graphics& g, const WidgetLayout& l, const RenderSta
         }
 
         if (t.layout != LayoutStyle::Compact) {
+            const ColorArgb vizColor = (mIdx == 2 && st.config.thirdMetric == ThirdMetricMode::Net)
+                                           ? ((st.snapshot.netBytesPerSec >= 1024ULL * 1024) ? t.accent : t.okColor)
+                                           : MetricLevelColor(values[mIdx], t, mIdx == 0);
             const float inset = (t.layout == LayoutStyle::Cards) ? 6.0f * sc : 8.0f * sc;
             if (t.metricStyle == MetricStyle::Sparkline) {
                 const float spH = (std::max)(6.0f, std::round(11.0f * sc));
@@ -709,14 +717,14 @@ void DrawPillShapes(Gdiplus::Graphics& g, const WidgetLayout& l, const RenderSta
                 DrawMiniSparkline(g, static_cast<float>(mr.x) + inset, spY,
                                   static_cast<float>(mr.w) - inset * 2.0f, spH,
                                   *histories[mIdx], st.historyCount, values[mIdx],
-                                  MetricLevelColor(values[mIdx], t, mIdx == 0), t.barTrack, sc, alphaScale);
+                                  vizColor, t.barTrack, sc, alphaScale);
             } else if (t.metricStyle == MetricStyle::Bars && t.showProgressBars) {
                 const float barInset = (t.layout == LayoutStyle::Cards) ? 7.0f * sc : 9.0f * sc;
                 const float barH = (std::max)(2.0f, std::round(3.0f * sc));
                 const float barY = static_cast<float>(mr.y + mr.h) - barH - 3.0f * sc;
                 DrawMicroProgressBar(g, static_cast<float>(mr.x) + barInset, barY,
                                      static_cast<float>(mr.w) - barInset * 2.0f, barH,
-                                     values[mIdx], MetricLevelColor(values[mIdx], t, mIdx == 0), t.barTrack, alphaScale);
+                                     values[mIdx], vizColor, t.barTrack, alphaScale);
             }
         }
     }
@@ -892,15 +900,20 @@ void DrawPillTexts(const ClearTypeTarget& ct, const WidgetLayout& l, const Rende
     const float sc = l.scale;
     const Theme& t = st.theme;
     const std::wstring diskCompact = (t.diskLabel == L"DISK") ? L"DSK" : t.diskLabel;
+    const wchar_t* thirdLabel = (st.config.thirdMetric == ThirdMetricMode::Gpu)
+                                    ? L"GPU"
+                                    : ((st.config.thirdMetric == ThirdMetricMode::Net)
+                                           ? L"NET"
+                                           : ((t.layout == LayoutStyle::Compact) ? diskCompact.c_str() : t.diskLabel.c_str()));
     const wchar_t* labels[3] = {
         t.ramLabel.c_str(),
         t.cpuLabel.c_str(),
-        (t.layout == LayoutStyle::Compact) ? diskCompact.c_str() : t.diskLabel.c_str()
+        thirdLabel
     };
     const int values[3] = {
         st.snapshot.ramPercent,
         st.snapshot.cpuPercent,
-        st.snapshot.diskPercent
+        (st.config.thirdMetric == ThirdMetricMode::Gpu) ? st.snapshot.gpuPercent : st.snapshot.diskPercent
     };
 
     const bool hasBottomViz = (t.metricStyle == MetricStyle::Sparkline) ||
@@ -908,15 +921,23 @@ void DrawPillTexts(const ClearTypeTarget& ct, const WidgetLayout& l, const Rende
     for (int i = 0; i < l.visibleMetricCount; ++i) {
         const int mIdx = l.metricIndices[i];
         const RectI& mr = l.metricRects[i];
-        wchar_t valBuf[16]{};
-        std::swprintf(valBuf, 16, L"%d%%", values[mIdx]);
-        const ColorArgb valCol = ValueTextColor(values[mIdx], t, mIdx == 0);
+        std::wstring valStr;
+        ColorArgb valCol{};
+        if (mIdx == 2 && st.config.thirdMetric == ThirdMetricMode::Net) {
+            valStr = FormatNetRateCompact(st.snapshot.netBytesPerSec);
+            valCol = (st.snapshot.netBytesPerSec >= 1024ULL * 1024) ? t.accent : t.textColor;
+        } else {
+            wchar_t valBuf[16]{};
+            std::swprintf(valBuf, 16, L"%d%%", values[mIdx]);
+            valStr = valBuf;
+            valCol = ValueTextColor(values[mIdx], t, mIdx == 0);
+        }
 
         if (t.layout == LayoutStyle::Compact) {
             const int lblW = mr.w * 46 / 100;
             ct.Draw(f.tiny, t.labelColor, labels[mIdx],
                     {mr.x + S(2.0f, sc), mr.y, lblW, mr.h}, DT_LEFT | DT_VCENTER);
-            ct.Draw(f.compactVal, valCol, valBuf,
+            ct.Draw(f.compactVal, valCol, valStr.c_str(),
                     {mr.x + lblW - S(2.0f, sc), mr.y, mr.w - lblW, mr.h}, DT_RIGHT | DT_VCENTER);
         } else {
             const bool isSpark = (t.metricStyle == MetricStyle::Sparkline);
@@ -926,7 +947,7 @@ void DrawPillTexts(const ClearTypeTarget& ct, const WidgetLayout& l, const Rende
             const int valH = S(17.0f, sc);
             ct.Draw(f.label, t.labelColor, labels[mIdx],
                     {mr.x, lblY, mr.w, lblH}, DT_CENTER | DT_VCENTER);
-            ct.Draw(f.val, valCol, valBuf,
+            ct.Draw(f.val, valCol, valStr.c_str(),
                     {mr.x, valY, mr.w, valH}, DT_CENTER | DT_VCENTER);
         }
     }

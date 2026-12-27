@@ -74,6 +74,7 @@ target_link_libraries(RamRocket PRIVATE
     advapi32
     psapi
     pdh
+    iphlpapi
 )
 ramrocket_configure_target(RamRocket TRUE)
 
@@ -95,6 +96,7 @@ target_link_libraries(RamRocketTests PRIVATE
     advapi32
     psapi
     pdh
+    iphlpapi
 )
 ramrocket_configure_target(RamRocketTests FALSE)
 add_test(NAME RamRocketTests COMMAND RamRocketTests)

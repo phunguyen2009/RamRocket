@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "config.hpp"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -20,6 +22,8 @@ struct SystemSnapshot {
     int ramPercent = 0;
     int cpuPercent = 0;
     int diskPercent = 0;
+    int gpuPercent = 0;
+    std::uint64_t netBytesPerSec = 0;
 
     std::uint64_t totalPhysBytes = 0;
     std::uint64_t usedPhysBytes = 0;
@@ -41,12 +45,29 @@ public:
     SystemMetricsCollector(const SystemMetricsCollector&) = delete;
     SystemMetricsCollector& operator=(const SystemMetricsCollector&) = delete;
 
+    void SetThirdMetricMode(ThirdMetricMode mode);
     SystemSnapshot Sample(bool includeTopProcesses);
 
 private:
+    void CloseGpuQuery();
+    void EnsureGpuQuery();
+    int SampleGpuPercent();
+    std::uint64_t SampleNetBytesPerSec();
+
+    ThirdMetricMode thirdMode_ = ThirdMetricMode::Disk;
+
     void* pdhQuery_ = nullptr;
     void* diskCounter_ = nullptr;
     bool pdhReady_ = false;
+
+    void* gpuPdhQuery_ = nullptr;
+    void* gpuCounter_ = nullptr;
+    bool gpuPdhReady_ = false;
+    std::vector<unsigned char> gpuBuffer_;
+
+    bool hasPrevNet_ = false;
+    std::uint64_t prevNetBytes_ = 0;
+    std::uint64_t prevNetTickMs_ = 0;
 
     bool hasPrevCpu_ = false;
     std::uint64_t prevIdle_ = 0;

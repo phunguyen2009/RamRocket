@@ -18,6 +18,47 @@ inline int ClampPercent(double value) {
     return static_cast<int>(std::lround(value));
 }
 
+inline int ComputeGpuPercentFromSamples(const double* values, std::size_t count) {
+    if (!values || count == 0) return 0;
+    double sum = 0.0;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (std::isfinite(values[i]) && values[i] > 0.0) {
+            sum += values[i];
+        }
+    }
+    return ClampPercent(sum);
+}
+
+inline std::wstring FormatNetRateCompact(std::uint64_t bytesPerSec) {
+    constexpr double kKB = 1024.0;
+    constexpr double kMB = 1024.0 * 1024.0;
+    constexpr double kGB = 1024.0 * 1024.0 * 1024.0;
+    wchar_t buf[32]{};
+    const double d = static_cast<double>(bytesPerSec);
+    if (d >= 1000.0 * kMB) {
+        const double gb = d / kGB;
+        if (gb >= 10.0) std::swprintf(buf, 32, L"%.0fG", gb);
+        else std::swprintf(buf, 32, L"%.1fG", gb);
+    } else if (d >= 1000.0 * kKB) {
+        const double mb = d / kMB;
+        if (mb >= 10.0) std::swprintf(buf, 32, L"%.0fM", mb);
+        else std::swprintf(buf, 32, L"%.1fM", mb);
+    } else if (d >= kKB) {
+        std::swprintf(buf, 32, L"%.0fK", d / kKB);
+    } else {
+        std::swprintf(buf, 32, L"%lluB", static_cast<unsigned long long>(bytesPerSec));
+    }
+    return buf;
+}
+
+inline int ComputeNetSparklinePercent(std::uint64_t bytesPerSec) {
+    if (bytesPerSec == 0) return 0;
+    const double lg = std::log10(static_cast<double>(bytesPerSec));
+    const double pct = ((lg - 2.0) / 6.0) * 100.0;
+    if (pct < 4.0) return 4;
+    return ClampPercent(pct);
+}
+
 inline double ComputeCpuUsagePercent(
     std::uint64_t prevIdle, std::uint64_t prevKernel, std::uint64_t prevUser,
     std::uint64_t currIdle, std::uint64_t currKernel, std::uint64_t currUser) {

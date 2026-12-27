@@ -23,6 +23,12 @@ struct ScopedHandle {
     ScopedHandle(HANDLE handle = nullptr) : h(handle) {}
 };
 
+enum class ThirdMetricMode {
+    Disk,
+    Gpu,
+    Net
+};
+
 struct AppConfig {
     bool hasSavedPosition = false;
     int pillX = 0;
@@ -45,6 +51,7 @@ struct AppConfig {
     bool clickThrough = false;
     bool skipForegroundApp = false;
     std::vector<std::string> excludeProcesses;
+    ThirdMetricMode thirdMetric = ThirdMetricMode::Disk;
 };
 
 std::string TrimAscii(const std::string& s);

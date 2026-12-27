@@ -63,6 +63,30 @@ void TestMetricsMath() {
     CHECK(w4.steps == -1 && w4.newAccum == 0);
     auto w5 = AccumulateWheelSteps(50, 0, 120);
     CHECK(w5.steps == 0 && w5.newAccum == 0);
+
+    // Review Focus #4: GPU multi-engine sample summation & clamping
+    CHECK(ComputeGpuPercentFromSamples(nullptr, 0) == 0);
+    const double gpuSamples1[] = {12.4, 30.6, -5.0, std::numeric_limits<double>::quiet_NaN()};
+    CHECK(ComputeGpuPercentFromSamples(gpuSamples1, 4) == 43);
+    const double gpuSamplesOver[] = {80.0, 60.0};
+    CHECK(ComputeGpuPercentFromSamples(gpuSamplesOver, 2) == 100);
+
+    // Compact network rate formatting (<= 5 chars to fit pill & compact strip)
+    CHECK(FormatNetRateCompact(0) == L"0B");
+    CHECK(FormatNetRateCompact(800) == L"800B");
+    CHECK(FormatNetRateCompact(12ULL * 1024) == L"12K");
+    CHECK(FormatNetRateCompact(4500000ULL) == L"4.3M");
+    CHECK(FormatNetRateCompact(1288490188ULL) == L"1.2G");
+
+    // Monotonic logarithmic sparkline scaling for network traffic
+    const int n0 = ComputeNetSparklinePercent(0);
+    const int n10k = ComputeNetSparklinePercent(10ULL * 1024);
+    const int n1m = ComputeNetSparklinePercent(1024ULL * 1024);
+    const int n100m = ComputeNetSparklinePercent(100ULL * 1024 * 1024);
+    CHECK(n0 == 0);
+    CHECK(n10k >= 15 && n10k <= 40);
+    CHECK(n1m > n10k && n1m >= 50 && n1m <= 75);
+    CHECK(n100m == 100);
 }
 
 void TestClampingAndMidScreenDrawer() {
@@ -119,7 +143,8 @@ void TestConfigParser() {
         "auto_hide_fullscreen=yes\n"
         "click_through=1\n"
         "skip_foreground_app=1\n"
-        "exclude_processes= ,Chrome.exe, obs64 , CHROME , \n";
+        "exclude_processes= ,Chrome.exe, obs64 , CHROME , \n"
+        "third_metric=gpu\n";
     const AppConfig parsed = ParseConfigText(withBom);
     CHECK(parsed.hasSavedPosition);
     CHECK(parsed.pillX == 320);
@@ -138,6 +163,9 @@ void TestConfigParser() {
     CHECK(parsed.autoHideFullscreen);
     CHECK(parsed.clickThrough);
     CHECK(parsed.skipForegroundApp);
+    CHECK(parsed.thirdMetric == ThirdMetricMode::Gpu);
+    CHECK(ParseConfigText("third_metric=net\n").thirdMetric == ThirdMetricMode::Net);
+    CHECK(ParseConfigText("third_metric=weird\n").thirdMetric == ThirdMetricMode::Disk);
     CHECK(parsed.excludeProcesses.size() == 2);
     CHECK(parsed.excludeProcesses[0] == "chrome");
     CHECK(parsed.excludeProcesses[1] == "obs64");
@@ -165,6 +193,7 @@ void TestConfigParser() {
     CHECK(roundTrip.clickThrough == parsed.clickThrough);
     CHECK(roundTrip.skipForegroundApp == parsed.skipForegroundApp);
     CHECK(roundTrip.excludeProcesses == parsed.excludeProcesses);
+    CHECK(roundTrip.thirdMetric == parsed.thirdMetric);
 
     // Exclude list must cap at 32 unique entries
     std::string many;
@@ -418,6 +447,18 @@ void TestLiveSystemMetricsSmoke() {
     CHECK(!snap.topProcesses.empty());
     CHECK(snap.topProcesses[0].workingSetBytes > 0);
     CHECK(!snap.topProcesses[0].processKey.empty());
+
+    // Runtime smoke check for lazy GPU PDH & GetIfTable2 Net mode switching
+    collector.SetThirdMetricMode(ThirdMetricMode::Gpu);
+    Sleep(50);
+    const SystemSnapshot gpuSnap = collector.Sample(false);
+    CHECK(gpuSnap.gpuPercent >= 0 && gpuSnap.gpuPercent <= 100);
+    collector.SetThirdMetricMode(ThirdMetricMode::Net);
+    (void)collector.Sample(false);
+    Sleep(50);
+    const SystemSnapshot netSnap = collector.Sample(false);
+    CHECK(!FormatNetRateCompact(netSnap.netBytesPerSec).empty());
+    collector.SetThirdMetricMode(ThirdMetricMode::Disk);
 }
 
 } // namespace

@@ -53,6 +53,10 @@ constexpr UINT kCmdAutoOff = 2150;
 constexpr UINT kCmdAutoThresholdBase = 2151;
 constexpr int kAutoCleanThresholds[] = {75, 80, 85, 90, 95};
 
+constexpr UINT kCmdMetricDisk = 2170;
+constexpr UINT kCmdMetricGpu = 2171;
+constexpr UINT kCmdMetricNet = 2172;
+
 constexpr UINT kCmdThemeBase = 2200;
 constexpr UINT kCmdThemeMax = 2327;
 
@@ -118,6 +122,7 @@ WidgetWindow::WidgetWindow() {
     config_ = LoadConfig();
     state_.config = config_;
     state_.isElevated = IsProcessElevated();
+    collector_.SetThirdMetricMode(config_.thirdMetric);
     ReloadThemes(true);
     taskbarCreatedMsg_ = RegisterWindowMessageW(L"TaskbarCreated");
 }
@@ -823,6 +828,18 @@ void WidgetWindow::OnContextMenu(POINT screenPt) {
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sizeMenu), L"Size");
     }
 
+    // 3rd Metric submenu (Disk / GPU / Network)
+    HMENU metricMenu = CreatePopupMenu();
+    if (metricMenu) {
+        AppendMenuW(metricMenu, MF_STRING | (config_.thirdMetric == ThirdMetricMode::Disk ? MF_CHECKED : 0),
+                    kCmdMetricDisk, L"Disk % (Default)");
+        AppendMenuW(metricMenu, MF_STRING | (config_.thirdMetric == ThirdMetricMode::Gpu ? MF_CHECKED : 0),
+                    kCmdMetricGpu, L"GPU % (3D Engine)");
+        AppendMenuW(metricMenu, MF_STRING | (config_.thirdMetric == ThirdMetricMode::Net ? MF_CHECKED : 0),
+                    kCmdMetricNet, L"Network (Up + Down)");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(metricMenu), L"3rd Metric");
+    }
+
     // Auto-clean threshold submenu
     HMENU autoMenu = CreatePopupMenu();
     if (autoMenu) {
@@ -1034,6 +1051,24 @@ void WidgetWindow::OnCommand(UINT cmdId) {
             config_.skipForegroundApp = !config_.skipForegroundApp;
             SaveConfig(config_);
             break;
+
+        case kCmdMetricDisk:
+        case kCmdMetricGpu:
+        case kCmdMetricNet: {
+            const ThirdMetricMode nextMode =
+                (cmdId == kCmdMetricGpu) ? ThirdMetricMode::Gpu
+                : ((cmdId == kCmdMetricNet) ? ThirdMetricMode::Net : ThirdMetricMode::Disk);
+            if (config_.thirdMetric != nextMode) {
+                config_.thirdMetric = nextMode;
+                SaveConfig(config_);
+                collector_.SetThirdMetricMode(nextMode);
+                state_.diskHistory.fill(0);
+                state_.snapshot = collector_.Sample(panelMode_ == PanelMode::Expanded);
+                UpdateTrayIcon(true);
+                RenderNow();
+            }
+            break;
+        }
 
         case kCmdSizeInc:
             SetScalePct(config_.scalePct + 5);
@@ -1279,11 +1314,16 @@ void WidgetWindow::StopThemeWatcher() {
 void WidgetWindow::PushHistorySample(const SystemSnapshot& snap) {
     const auto ram = static_cast<std::uint8_t>(std::clamp(snap.ramPercent, 0, 100));
     const auto cpu = static_cast<std::uint8_t>(std::clamp(snap.cpuPercent, 0, 100));
-    const auto disk = static_cast<std::uint8_t>(std::clamp(snap.diskPercent, 0, 100));
+    const int thirdVal = (config_.thirdMetric == ThirdMetricMode::Gpu)
+                             ? snap.gpuPercent
+                             : ((config_.thirdMetric == ThirdMetricMode::Net)
+                                    ? ComputeNetSparklinePercent(snap.netBytesPerSec)
+                                    : snap.diskPercent);
+    const auto third = static_cast<std::uint8_t>(std::clamp(thirdVal, 0, 100));
     if (state_.historyCount < RenderState::kHistoryLen) {
         state_.ramHistory[state_.historyCount] = ram;
         state_.cpuHistory[state_.historyCount] = cpu;
-        state_.diskHistory[state_.historyCount] = disk;
+        state_.diskHistory[state_.historyCount] = third;
         ++state_.historyCount;
     } else {
         for (std::size_t i = 1; i < RenderState::kHistoryLen; ++i) {
@@ -1293,7 +1333,7 @@ void WidgetWindow::PushHistorySample(const SystemSnapshot& snap) {
         }
         state_.ramHistory[RenderState::kHistoryLen - 1] = ram;
         state_.cpuHistory[RenderState::kHistoryLen - 1] = cpu;
-        state_.diskHistory[RenderState::kHistoryLen - 1] = disk;
+        state_.diskHistory[RenderState::kHistoryLen - 1] = third;
     }
 }
 
@@ -1313,16 +1353,28 @@ void WidgetWindow::InitTrayIcon() {
     trayIcon_ = renderer_.CreateTrayIcon(state_.snapshot.ramPercent, state_.theme);
     lastTrayRam_ = state_.snapshot.ramPercent;
     lastTrayCpu_ = state_.snapshot.cpuPercent;
-    lastTrayDisk_ = state_.snapshot.diskPercent;
+    lastTrayThird_ = (config_.thirdMetric == ThirdMetricMode::Gpu)
+                         ? static_cast<std::uint64_t>(state_.snapshot.gpuPercent)
+                         : ((config_.thirdMetric == ThirdMetricMode::Net)
+                                ? state_.snapshot.netBytesPerSec
+                                : static_cast<std::uint64_t>(state_.snapshot.diskPercent));
     HICON fallbackIcon = static_cast<HICON>(LoadImageW(
         hInstance_, MAKEINTRESOURCEW(kAppIconResId), IMAGE_ICON,
         GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR | LR_SHARED));
     nid.hIcon = trayIcon_ ? trayIcon_ : (fallbackIcon ? fallbackIcon : LoadIconW(nullptr, IDI_APPLICATION));
-    std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip),
-                  config_.clickThrough
-                      ? L"RamRocket [Click-through] - RAM %d%% | CPU %d%% | Disk %d%%"
-                      : L"RamRocket - RAM %d%% | CPU %d%% | Disk %d%%",
-                  state_.snapshot.ramPercent, state_.snapshot.cpuPercent, state_.snapshot.diskPercent);
+
+    const wchar_t* prefix = config_.clickThrough ? L"RamRocket [Click-through]" : L"RamRocket";
+    if (config_.thirdMetric == ThirdMetricMode::Net) {
+        const std::wstring netStr = FormatNetRateCompact(state_.snapshot.netBytesPerSec);
+        std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"%ls - RAM %d%% | CPU %d%% | Net %ls/s",
+                      prefix, state_.snapshot.ramPercent, state_.snapshot.cpuPercent, netStr.c_str());
+    } else if (config_.thirdMetric == ThirdMetricMode::Gpu) {
+        std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"%ls - RAM %d%% | CPU %d%% | GPU %d%%",
+                      prefix, state_.snapshot.ramPercent, state_.snapshot.cpuPercent, state_.snapshot.gpuPercent);
+    } else {
+        std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"%ls - RAM %d%% | CPU %d%% | Disk %d%%",
+                      prefix, state_.snapshot.ramPercent, state_.snapshot.cpuPercent, state_.snapshot.diskPercent);
+    }
 
     if (Shell_NotifyIconW(NIM_ADD, &nid)) {
         trayAdded_ = true;
@@ -1334,8 +1386,12 @@ void WidgetWindow::UpdateTrayIcon(bool forceIconRefresh) {
 
     const int ram = state_.snapshot.ramPercent;
     const int cpu = state_.snapshot.cpuPercent;
-    const int disk = state_.snapshot.diskPercent;
-    if (!forceIconRefresh && ram == lastTrayRam_ && cpu == lastTrayCpu_ && disk == lastTrayDisk_) {
+    const std::uint64_t thirdVal = (config_.thirdMetric == ThirdMetricMode::Gpu)
+                                       ? static_cast<std::uint64_t>(state_.snapshot.gpuPercent)
+                                       : ((config_.thirdMetric == ThirdMetricMode::Net)
+                                              ? state_.snapshot.netBytesPerSec
+                                              : static_cast<std::uint64_t>(state_.snapshot.diskPercent));
+    if (!forceIconRefresh && ram == lastTrayRam_ && cpu == lastTrayCpu_ && thirdVal == lastTrayThird_) {
         return;
     }
 
@@ -1345,11 +1401,18 @@ void WidgetWindow::UpdateTrayIcon(bool forceIconRefresh) {
     nid.uID = kTrayIconId;
     nid.uFlags = NIF_TIP;
 
-    std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip),
-                  config_.clickThrough
-                      ? L"RamRocket [Click-through] - RAM %d%% | CPU %d%% | Disk %d%%"
-                      : L"RamRocket - RAM %d%% | CPU %d%% | Disk %d%%",
-                  ram, cpu, disk);
+    const wchar_t* prefix = config_.clickThrough ? L"RamRocket [Click-through]" : L"RamRocket";
+    if (config_.thirdMetric == ThirdMetricMode::Net) {
+        const std::wstring netStr = FormatNetRateCompact(state_.snapshot.netBytesPerSec);
+        std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"%ls - RAM %d%% | CPU %d%% | Net %ls/s",
+                      prefix, ram, cpu, netStr.c_str());
+    } else if (config_.thirdMetric == ThirdMetricMode::Gpu) {
+        std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"%ls - RAM %d%% | CPU %d%% | GPU %d%%",
+                      prefix, ram, cpu, state_.snapshot.gpuPercent);
+    } else {
+        std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"%ls - RAM %d%% | CPU %d%% | Disk %d%%",
+                      prefix, ram, cpu, state_.snapshot.diskPercent);
+    }
 
     if (forceIconRefresh || ram != lastTrayRam_) {
         HICON nextIcon = renderer_.CreateTrayIcon(ram, state_.theme);
@@ -1363,7 +1426,7 @@ void WidgetWindow::UpdateTrayIcon(bool forceIconRefresh) {
 
     lastTrayRam_ = ram;
     lastTrayCpu_ = cpu;
-    lastTrayDisk_ = disk;
+    lastTrayThird_ = thirdVal;
     Shell_NotifyIconW(NIM_MODIFY, &nid);
 }
 

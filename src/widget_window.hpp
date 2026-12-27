@@ -121,7 +121,7 @@ private:
     HICON trayIcon_ = nullptr;
     int lastTrayRam_ = -1;
     int lastTrayCpu_ = -1;
-    int lastTrayDisk_ = -1;
+    std::uint64_t lastTrayThird_ = static_cast<std::uint64_t>(-1);
     ULONGLONG lastTrayShowTick_ = 0;
     bool trayAdded_ = false;
     UINT taskbarCreatedMsg_ = 0;

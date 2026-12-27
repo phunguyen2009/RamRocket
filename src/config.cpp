@@ -301,6 +301,11 @@ AppConfig ParseConfigText(const std::string& content) {
             cfg.skipForegroundApp = ParseBoolAscii(val, cfg.skipForegroundApp);
         } else if (key == "exclude_processes") {
             cfg.excludeProcesses = ParseExcludeList(val);
+        } else if (key == "third_metric") {
+            const std::string lo = ToLowerAscii(val);
+            if (lo == "gpu") cfg.thirdMetric = ThirdMetricMode::Gpu;
+            else if (lo == "net" || lo == "network") cfg.thirdMetric = ThirdMetricMode::Net;
+            else cfg.thirdMetric = ThirdMetricMode::Disk;
         }
     }
 
@@ -334,6 +339,10 @@ std::string SerializeConfigText(const AppConfig& cfg) {
     out += std::string("click_through=") + (cfg.clickThrough ? "1\n" : "0\n");
     out += std::string("skip_foreground_app=") + (cfg.skipForegroundApp ? "1\n" : "0\n");
     out += "exclude_processes=" + SerializeExcludeList(cfg.excludeProcesses) + "\n";
+    const char* metricStr = (cfg.thirdMetric == ThirdMetricMode::Gpu)
+                                ? "gpu"
+                                : ((cfg.thirdMetric == ThirdMetricMode::Net) ? "net" : "disk");
+    out += std::string("third_metric=") + metricStr + "\n";
     return out;
 }
 
