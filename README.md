@@ -11,7 +11,7 @@
 
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus)
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square&logo=windows)
-![Binary Size](https://img.shields.io/badge/binary-~465%20KB-2EA44F?style=flat-square)
+![Binary Size](https://img.shields.io/badge/binary-~665%20KB-2EA44F?style=flat-square)
 ![Kernel Drivers](https://img.shields.io/badge/kernel%20drivers-0-brightgreen?style=flat-square)
 ![Skin Engine](https://img.shields.io/badge/skins-INI%20hot--reload-8A7BFF?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--2.0-blue?style=flat-square)
@@ -25,35 +25,35 @@ A lightweight, **themeable and freely resizable native C++20 / Win32 + GDI+** fl
 > **Why RamRocket exists**
 > Heavy commercial "RAM booster" widgets often run multiple kernel filter drivers, background services, and ad tasks (~100+ MB commit) while displaying inflated "1.8 GB released" popups that merely cleared Standby Cache Windows already treated as `Available`.
 >
-> **RamRocket** is an original, clean-room Win32/GDI+ utility in a single **~465 KB portable `.exe`** (~5 MB Active Private RAM, **0 kernel drivers**, **0 background services**) with **honest memory delta telemetry**, **live custom sizing**, and a **hot-reloadable `.ini` skin engine** anyone can theme and share.
+> **RamRocket** is an original, clean-room Win32/GDI+ utility in a single **~665 KB portable `.exe`** (~5.2 MB Active Private RAM, **0 kernel drivers**, **0 background services**) with **honest memory delta telemetry**, **live custom sizing**, **Windows 11 optimizations**, and a **hot-reloadable `.ini` skin engine** anyone can theme and share.
 
 ---
 
 ## Highlights
 
 - **Built for desktop customization (Rainmeter / TaskbarX / Bento setups)**:
-  - **3 original layouts** selectable per skin: `capsule` (floating glass bar + micro progress bars), `cards` (Bento split tiles), and `compact` (ultra-slim 34px strip for centered taskbars).
-  - **4 original clean glyphs**: `spark`, `bolt`, `sweep`, `ring`, placed on either `left` or `right`.
+  - **Skin Engine v2**: 3 layouts (`capsule`, `cards`, `compact`), 6 vector clean glyphs (`spark`, `bolt`, `sweep`, `ring`, `pulse`, `hex`), optional live 24-sample **sparklines**, selective 1–3 visible metrics (`164/224/284px`), custom short labels, horizontal/vertical gradients, and configurable glass sheen.
   - **Custom live widget sizing (`65%–200%`)**: click the widget and use `Ctrl + Mouse Wheel` (`±5%`, with precision touchpad support), the inline `− / 100% / +` size bar inside the expanded drawer (click `%` to reset), right-click **Size** presets, or any exact integer `scale_pct` in `config.ini`.
-  - **Live skin switching & automatic hot reload**: cycle skins inline (`‹ Theme ›`) inside the drawer, or edit/drop any `.ini` file inside `themes/` — RamRocket watches `themes/` (`ReadDirectoryChangesW`) and reloads automatically with zero restart.
-  - **Ricer & daily controls**: `Lock Position`, per-widget `Opacity` (50%–100%), configurable `Auto-clean` threshold (`75%–95%`), optional global hotkey `Ctrl + Alt + R` to trim RAM anytime, edge snapping, auto-flip above/below monitor edges, and Per-Monitor DPI Awareness V2.
+  - **Live skin switching & automatic hot reload**: cycle skins inline (`‹ Theme ›`) inside the drawer, design visually in the browser **Visual Skin Studio**, or edit/drop any `.ini` file inside `themes/` (`ReadDirectoryChangesW`).
+  - **Windows 11 & daily controls**: native dark right-click menus, EcoQoS efficiency mode, **Click-through** pass-through HUD (`WS_EX_TRANSPARENT`), optional **Auto-hide in Fullscreen**, optional **Follow Windows Light/Dark** skin sync, `Lock Position`, per-widget `Opacity` (50%–100%), configurable `Auto-clean` threshold (`75%–95%`), optional global hotkey `Ctrl + Alt + R`, optional **GPU %** or **Network** throughput in the 3rd metric slot (0 kernel drivers), UAC-free elevated startup via Task Scheduler COM, and manual on-demand `Check for Updates...`.
 - **Honest Windows memory trimmer (zero kernel drivers)**:
-  - Trims accessible user-process working sets (`EmptyWorkingSet`) out of the box.
-  - Optional elevated NT memory-list cleanup (`NtSetSystemInformation` `SystemMemoryListInformation`): `MemoryEmptyWorkingSets`, `MemoryPurgeStandbyList`, and optional `MemoryFlushModifiedList`.
+  - Trims accessible user-process working sets (`EmptyWorkingSet`) out of the box, with optional **Skip Active Window** and a per-app **Exclude List** (`exclude_processes`).
+  - Optional elevated NT memory-list cleanup (`NtSetSystemInformation` `SystemMemoryListInformation`): `MemoryEmptyWorkingSets` (when unfiltered), `MemoryPurgeStandbyList`, and optional `MemoryFlushModifiedList`.
   - Reports **real physical `In-Use` reduction** (`beforeInUse - afterInUse`) separately from Standby/System Cache eviction.
-- **Expandable live diagnostics drawer**:
+- **Interactive expandable diagnostics drawer**:
   - Physical RAM, Commit Charge, **Kernel Nonpaged / Paged Pool**, and System Cache.
-  - Top 4 processes by Working Set (queried only while expanded using `PROCESS_QUERY_LIMITED_INFORMATION` so overhead stays minimal and anti-cheat friendly).
+  - **Interactive Top 4 processes** (queried only while expanded via `PROCESS_QUERY_LIMITED_INFORMATION`): left-click a row to trim that process group only, or right-click to **Trim Only**, **Exclude from Trim**, or **End Process** (protected OS processes blocked + confirmation prompt).
   - Granular cleanup toggles, `Always on Top`, optional `Auto-clean` threshold with cooldown, one-click `Elevate`, and `Exit`.
 
 ---
 
 ## Included Skins & Community Submissions
 
-RamRocket ships with **19 curated starter skins** inside [`themes/`](themes/) (preview all 19 live at [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev)):
+RamRocket ships with **21 curated starter skins** inside [`themes/`](themes/) (preview all 21 live and craft custom skins in **Visual Skin Studio** at [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev)):
 
 | Group | Skins |
 |---|---|
+| **Engine v2 Showcase (2)** | **Telemetry Pulse** (`cards` + `sparkline` + `pulse`), **RAM Only Mini** (`capsule` 1-metric `MEM` + `sparkline` + `hex`) |
 | **Light & Paper (4)** | **Mica Daylight** (`cards`), **Catppuccin Latte** (`cards`), **Paper Ink** (`compact`), **Alabaster Sage** (`capsule`) |
 | **Classic Dev & Ricer (7)** | **Obsidian Glass** *(default)*, **Tokyo Night**, **Catppuccin Mocha**, **Nord Frost**, **Gruvbox Warm**, **Kanagawa Wave**, **Everforest Dark** |
 | **Minimal, Hardware & Terminal (8)** | **Dracula Soft**, **Rosé Pine**, **Espresso Brass**, **Amber CRT**, **Cyber Mono**, **OLED Pure** (`compact`), **Graphite Strip** (`compact`), **Taskbar Minimal** (`compact`) |
@@ -69,7 +69,7 @@ RamRocket ships with **19 curated starter skins** inside [`themes/`](themes/) (p
 
 | Metric | RamRocket (Release x64) |
 |---|---|
-| Standalone binary size (MinGW static UCRT) | **~465 KB** |
+| Standalone binary size (MinGW static UCRT) | **~665 KB** *(includes 6-size app icon)* |
 | Active Private Working Set / Private Commit | **~5.2 MB / ~6.0 MB** |
 | Kernel drivers / Background services | **0 / 0** |
 | External runtime DLL dependencies | **None** (Windows system DLLs + UCRT only) |
@@ -116,16 +116,18 @@ RamRocket/
 │   └── README.{vi,ru,zh-CN,ja,es}.md        # Localized documentation
 ├── resources/
 │   ├── app.manifest                         # PerMonitorV2 DPI & Win10/11 manifest
-│   └── app.rc                               # Version metadata, copyright & MSVC manifest
+│   ├── app.rc                               # Version metadata, icon & manifest
+│   └── ramrocket.ico                        # 6-size Windows application icon (16–256px)
 ├── src/
-│   ├── main.cpp                             # Entry point, DPI init, single-instance
-│   ├── metrics_math.hpp                     # Pure math, formatting & clamp helpers
-│   ├── config.hpp / .cpp                    # Atomic config.ini, AppData fallback & startup
-│   ├── theme.hpp / .cpp                     # INI skin engine & themes/ scanner
-│   ├── system_metrics.hpp / .cpp            # RAM, CPU, PDH Disk, Kernel pools & top procs
-│   ├── memory_cleaner.hpp / .cpp            # EmptyWorkingSet & NtSetSystemInformation
-│   ├── renderer.hpp / .cpp                  # GDI+ 32-bit PARGB cached-font renderer
-│   └── widget_window.hpp / .cpp             # Win32 layered window, live scaling & tray
+│   ├── main.cpp                             # Entry point, DPI v2, EcoQoS & dark menus
+│   ├── metrics_math.hpp                     # Pure math, formatting, semver & net helpers
+│   ├── config.hpp / .cpp                    # Atomic config.ini, AppData fallback & filters
+│   ├── theme.hpp / .cpp                     # Skin Engine v2 parser & themes/ scanner
+│   ├── system_metrics.hpp / .cpp            # RAM, CPU, Disk/GPU/Net, pools & top procs
+│   ├── memory_cleaner.hpp / .cpp            # Filtered/group working-set trim & NT purge
+│   ├── platform_tasks.hpp / .cpp            # Task Scheduler COM startup & manual WinHTTP update
+│   ├── renderer.hpp / .cpp                  # GDI+ 32-bit PARGB sparkline & drawer renderer
+│   └── widget_window.hpp / .cpp             # Win32 layered HUD, click-through & tray
 ├── tests/
 │   └── unit_tests.cpp                       # CTest unit suite for math, parsers & layout
 ├── themes/                                  # Built-in & community .ini skins
