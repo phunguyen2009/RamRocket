@@ -5,23 +5,32 @@
 
 #include "metrics_math.hpp"
 
-#include <mutex>
+#include <atomic>
 #include <string>
 
 namespace ramrocket {
 
 std::wstring FormatTaskActionPath(const std::wstring& exePath);
+bool IsPathInAdminProtectedDirectory(const std::wstring& exePath);
 
 bool IsElevatedStartupTaskEnabled(const std::wstring& exePath);
 bool SetElevatedStartupTaskEnabled(bool enable, const std::wstring& exePath);
 
-struct UpdateCancelState {
-    std::mutex mu;
-    bool cancelled = false;
-    void* activeSession = nullptr; // HINTERNET owned while WinHTTP request is in flight
+class UpdateCancelState {
+public:
+    UpdateCancelState();
+    ~UpdateCancelState();
 
-    bool IsCancelled();
+    UpdateCancelState(const UpdateCancelState&) = delete;
+    UpdateCancelState& operator=(const UpdateCancelState&) = delete;
+
+    bool IsCancelled() const;
     void Cancel();
+    void* NativeEventHandle() const { return cancelEvent_; }
+
+private:
+    std::atomic<bool> cancelled_{false};
+    void* cancelEvent_ = nullptr; // Manual-reset Win32 HANDLE
 };
 
 struct UpdateCheckResult {

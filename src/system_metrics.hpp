@@ -4,6 +4,7 @@
 #pragma once
 
 #include "config.hpp"
+#include "metrics_math.hpp"
 
 #include <cstdint>
 #include <string>
@@ -25,6 +26,8 @@ struct SystemSnapshot {
     int diskPercent = 0;
     int gpuPercent = 0;
     std::uint64_t netBytesPerSec = 0;
+    std::uint64_t netDownBytesPerSec = 0;
+    std::uint64_t netUpBytesPerSec = 0;
 
     std::uint64_t totalPhysBytes = 0;
     std::uint64_t usedPhysBytes = 0;
@@ -48,26 +51,36 @@ public:
 
     void SetThirdMetricMode(ThirdMetricMode mode);
     SystemSnapshot Sample(bool includeTopProcesses);
+    // Refreshes RAM, Commit, Kernel Pools, System Cache, and optional Top Processes
+    // without touching 1-second CPU/Disk/GPU/Net delta baselines.
+    void SampleInstantMemory(SystemSnapshot& snap, bool includeTopProcesses) const;
 
 private:
+    void CloseDiskQuery();
+    void EnsureDiskQuery();
     void CloseGpuQuery();
     void EnsureGpuQuery();
+    int SampleDiskPercent();
     int SampleGpuPercent();
-    std::uint64_t SampleNetBytesPerSec();
+    void SampleNetBytesPerSec(std::uint64_t& outTotal, std::uint64_t& outDown, std::uint64_t& outUp);
 
     ThirdMetricMode thirdMode_ = ThirdMetricMode::Disk;
 
     void* pdhQuery_ = nullptr;
     void* diskCounter_ = nullptr;
     bool pdhReady_ = false;
+    std::uint64_t lastDiskInitAttemptMs_ = 0;
 
     void* gpuPdhQuery_ = nullptr;
     void* gpuCounter_ = nullptr;
     bool gpuPdhReady_ = false;
+    std::uint64_t lastGpuInitAttemptMs_ = 0;
     std::vector<unsigned char> gpuBuffer_;
+    std::vector<GpuEngineSample> gpuSamples_;
 
     bool hasPrevNet_ = false;
-    std::unordered_map<std::uint64_t, std::uint64_t> prevNetByLuid_;
+    std::unordered_map<std::uint64_t, std::uint64_t> prevNetInByLuid_;
+    std::unordered_map<std::uint64_t, std::uint64_t> prevNetOutByLuid_;
     std::uint64_t prevNetTickMs_ = 0;
 
     bool hasPrevCpu_ = false;

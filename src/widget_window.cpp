@@ -2,12 +2,14 @@
 // Copyright (c) 2026 Nguyen Hoang Phu
 
 #include "widget_window.hpp"
-#include "platform_tasks.hpp"
 
 #include <shellapi.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <cwchar>
 
 namespace ramrocket {
 
@@ -39,6 +41,8 @@ constexpr UINT kCmdToggleAutoHideFs = 2013;
 constexpr UINT kCmdToggleClickThrough = 2014;
 constexpr UINT kCmdToggleSkipForeground = 2015;
 constexpr UINT kCmdCheckUpdates = 2016;
+constexpr UINT kCmdCopyDiagnostics = 2017;
+constexpr UINT kCmdClearExcludes = 2018;
 
 constexpr UINT kCmdOpacity100 = 2100;
 constexpr UINT kCmdOpacity90 = 2101;
@@ -61,6 +65,9 @@ constexpr UINT kCmdMetricNet = 2172;
 
 constexpr UINT kCmdThemeBase = 2200;
 constexpr UINT kCmdThemeMax = 2327;
+
+constexpr UINT kCmdExcludeRemoveBase = 2350;
+constexpr UINT kCmdExcludeRemoveMax = 2381;
 
 constexpr UINT kCmdProcTrim = 2401;
 constexpr UINT kCmdProcToggleExclude = 2402;
@@ -173,7 +180,7 @@ void WidgetWindow::ApplyThemeIndex(std::size_t idx, bool persist) {
     }
     ClampPositionAndUpdateLayout();
     UpdateTrayIcon(true);
-    RenderNow();
+    RenderNow(true);
 }
 
 void WidgetWindow::SyncSystemTheme(bool persistIfChanged) {
@@ -185,7 +192,13 @@ void WidgetWindow::SyncSystemTheme(bool persistIfChanged) {
     }
 }
 
-void WidgetWindow::UpdateFullscreenAutoHide() {
+bool WidgetWindow::QueryFullscreenActive() const {
+    QUERY_USER_NOTIFICATION_STATE quns = QUNS_ACCEPTS_NOTIFICATIONS;
+    return SUCCEEDED(SHQueryUserNotificationState(&quns)) &&
+           ShouldAutoHideForNotificationState(static_cast<int>(quns));
+}
+
+void WidgetWindow::UpdateFullscreenAutoHide(bool fullscreenActive) {
     if (!hwnd_) return;
     if (!config_.autoHideFullscreen || !widgetVisible_) {
         if (hiddenByFullscreen_) {
@@ -193,7 +206,7 @@ void WidgetWindow::UpdateFullscreenAutoHide() {
             if (widgetVisible_) {
                 ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
                 ApplyTopmostStyle();
-                RenderNow();
+                RenderNow(true);
             }
         }
         return;
@@ -201,25 +214,23 @@ void WidgetWindow::UpdateFullscreenAutoHide() {
     if (dragging_ || panelMode_ == PanelMode::Expanded) {
         return;
     }
-    QUERY_USER_NOTIFICATION_STATE quns = QUNS_ACCEPTS_NOTIFICATIONS;
-    const bool wantHide = SUCCEEDED(SHQueryUserNotificationState(&quns)) &&
-                          ShouldAutoHideForNotificationState(static_cast<int>(quns));
-    if (wantHide && !hiddenByFullscreen_) {
+    if (fullscreenActive && !hiddenByFullscreen_) {
         hiddenByFullscreen_ = true;
         ShowWindow(hwnd_, SW_HIDE);
-    } else if (!wantHide && hiddenByFullscreen_) {
+    } else if (!fullscreenActive && hiddenByFullscreen_) {
         hiddenByFullscreen_ = false;
         ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
         ApplyTopmostStyle();
-        RenderNow();
+        RenderNow(true);
     }
 }
 
 void WidgetWindow::CycleTheme(int delta) {
     if (themes_.size() <= 1) return;
-    const std::size_t count = themes_.size();
-    const std::size_t next = (activeThemeIdx_ + count + static_cast<std::size_t>(delta % static_cast<int>(count))) % count;
-    ApplyThemeIndex(next, true);
+    const int count = static_cast<int>(themes_.size());
+    const int cur = static_cast<int>(activeThemeIdx_ % themes_.size());
+    const int next = ((cur + (delta % count)) + count) % count;
+    ApplyThemeIndex(static_cast<std::size_t>(next), true);
 }
 
 bool WidgetWindow::Create(HINSTANCE hInstance) {
@@ -272,10 +283,11 @@ bool WidgetWindow::Create(HINSTANCE hInstance) {
     state_.snapshot = collector_.Sample(false);
     PushHistorySample(state_.snapshot);
     ClampPositionAndUpdateLayout();
+    startupTaskCached_ = IsElevatedStartupTaskEnabled(GetExecutablePath());
     InitTrayIcon();
     ApplyGlobalHotkey();
     StartThemeWatcher();
-    RenderNow();
+    RenderNow(true);
 
     SetTimer(hwnd_, kTimerMetrics, 1000, nullptr);
     return true;
@@ -288,7 +300,7 @@ void WidgetWindow::Show() {
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     SetWindowPos(hwnd_, config_.alwaysOnTop ? HWND_TOPMOST : HWND_TOP,
                  0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    RenderNow();
+    RenderNow(true);
 }
 
 int WidgetWindow::RunMessageLoop() {
@@ -349,6 +361,10 @@ LRESULT WidgetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             OnMouseWheel(GET_WHEEL_DELTA_WPARAM(wParam), GET_KEYSTATE_WPARAM(wParam));
             return 0;
 
+        case WM_KEYDOWN:
+            OnKeyDown(wParam);
+            return 0;
+
         case WM_ACTIVATE:
             if (LOWORD(wParam) != WA_INACTIVE) {
                 HWND prevFg = reinterpret_cast<HWND>(lParam);
@@ -407,14 +423,15 @@ LRESULT WidgetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             if (newDpi >= 96 && newDpi <= 480) {
                 dpiScale_ = static_cast<float>(newDpi) / 96.0f;
                 ClampPositionAndUpdateLayout();
-                RenderNow();
+                UpdateTrayIcon(true);
+                RenderNow(true);
             }
             return 0;
         }
 
         case WM_DISPLAYCHANGE:
             ClampPositionAndUpdateLayout();
-            RenderNow();
+            RenderNow(true);
             return 0;
 
         case WM_SETTINGCHANGE:
@@ -513,13 +530,27 @@ float WidgetWindow::EffectiveScale() const {
     return dpiScale_ * userScale;
 }
 
+float WidgetWindow::EffectiveScaleForWorkArea(const RECT& work, PanelMode mode) const {
+    const int workH = static_cast<int>(work.bottom - work.top);
+    const float pillLogicalH = (state_.theme.layout == LayoutStyle::Compact)
+                                   ? 34.0f
+                                   : ((state_.theme.layout == LayoutStyle::Cards) ? 52.0f : 50.0f);
+    float maxLogicalH = pillLogicalH + 4.0f;
+    if (mode == PanelMode::Expanded) {
+        maxLogicalH += 6.0f + 358.0f;
+    } else if (mode == PanelMode::Toast) {
+        maxLogicalH += 6.0f + 94.0f;
+    }
+    return ClampEffectiveScaleForWorkArea(dpiScale_, config_.scalePct, maxLogicalH, workH, 16);
+}
+
 void WidgetWindow::SetScalePct(int newScalePct) {
     const int clamped = std::clamp(newScalePct, 65, 200);
     if (clamped == config_.scalePct) return;
     config_.scalePct = clamped;
     SaveConfig(config_);
     ClampPositionAndUpdateLayout();
-    RenderNow();
+    RenderNow(true);
 }
 
 void WidgetWindow::ComputeDefaultPositionIfNeeded() {
@@ -538,15 +569,18 @@ void WidgetWindow::ComputeDefaultPositionIfNeeded() {
 }
 
 void WidgetWindow::ClampPositionAndUpdateLayout() {
-    const float sc = EffectiveScale();
+    const RECT initialWork = GetWorkAreaForPoint(pillScreenX_, pillScreenY_);
+    const float sc = EffectiveScaleForWorkArea(initialWork, panelMode_);
     const WidgetLayout probe = ComputeWidgetLayout(sc, panelMode_, false, state_.theme);
-    const int panelNeededH = probe.winH - probe.pillRect.h;
     const RECT work = GetWorkAreaForPoint(pillScreenX_ + probe.winW / 2, pillScreenY_ + probe.pillRect.h / 2);
+    const float finalSc = EffectiveScaleForWorkArea(work, panelMode_);
+    const WidgetLayout finalProbe = (finalSc == sc) ? probe : ComputeWidgetLayout(finalSc, panelMode_, false, state_.theme);
+    const int finalPanelNeededH = finalProbe.winH - finalProbe.pillRect.h;
 
     const ClampedPosition clamped = ClampPillToWorkArea(
         pillScreenX_, pillScreenY_,
-        probe.winW, probe.pillRect.h,
-        panelNeededH,
+        finalProbe.winW, finalProbe.pillRect.h,
+        finalPanelNeededH,
         work.left, work.top, work.right, work.bottom,
         dragging_ ? 12 : 0);
 
@@ -554,38 +588,47 @@ void WidgetWindow::ClampPositionAndUpdateLayout() {
     pillScreenY_ = clamped.y;
     openBelow_ = clamped.openPanelBelow;
 
-    layout_ = ComputeWidgetLayout(sc, panelMode_, openBelow_, state_.theme);
+    layout_ = ComputeWidgetLayout(finalSc, panelMode_, openBelow_, state_.theme);
     winScreenX_ = pillScreenX_;
     winScreenY_ = ClampWindowYToWorkArea(pillScreenY_, layout_.pillOffsetY, layout_.winH,
                                          work.top, work.bottom);
 }
 
-void WidgetWindow::RenderNow() {
+void WidgetWindow::RenderNow(bool force) {
     if (!hwnd_ || !widgetVisible_ || hiddenByFullscreen_) return;
     state_.config = config_;
-    renderer_.RenderToLayeredWindow(hwnd_, winScreenX_, winScreenY_, layout_, state_);
+    const std::uint64_t nextHash = ComputeRenderFingerprint(layout_, state_);
+    if (!force && hasRenderedOnce_ && nextHash == lastRenderHash_) {
+        return;
+    }
+    if (renderer_.RenderToLayeredWindow(hwnd_, winScreenX_, winScreenY_, layout_, state_)) {
+        lastRenderHash_ = nextHash;
+        hasRenderedOnce_ = true;
+    }
 }
 
 void WidgetWindow::OnTimer(UINT_PTR timerId) {
     if (timerId == kTimerMetrics) {
-        UpdateFullscreenAutoHide();
+        const bool fullscreenActive = QueryFullscreenActive();
+        UpdateFullscreenAutoHide(fullscreenActive);
         const bool effectivelyVisible = widgetVisible_ && !hiddenByFullscreen_;
-        const bool needTopProcs = (panelMode_ == PanelMode::Expanded) && effectivelyVisible;
-        state_.snapshot = collector_.Sample(needTopProcs);
+        const bool expandedVisible = (panelMode_ == PanelMode::Expanded) && effectivelyVisible;
+        const bool refreshTopProcs = expandedVisible && ((topProcTick_++ % 2u) == 0u);
+        const auto prevTopProcs = state_.snapshot.topProcesses;
+        state_.snapshot = collector_.Sample(refreshTopProcs);
+        if (expandedVisible && !refreshTopProcs) {
+            state_.snapshot.topProcesses = prevTopProcs;
+        }
         PushHistorySample(state_.snapshot);
         UpdateTrayIcon(false);
         RenderNow();
 
-        if (config_.autoCleanEnabled && !cleaning_ &&
-            state_.snapshot.ramPercent >= config_.autoCleanThresholdPct) {
-            const auto now = std::chrono::steady_clock::now();
-            const bool cooledDown = !hasAutoCleanedOnce_ ||
-                                    std::chrono::duration_cast<std::chrono::seconds>(now - lastAutoCleanTime_).count() >= 60;
-            if (cooledDown) {
-                lastAutoCleanTime_ = now;
-                hasAutoCleanedOnce_ = true;
-                TriggerClean();
-            }
+        const auto nowSec = std::chrono::duration_cast<std::chrono::seconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count();
+        if (autoCleanPolicy_.ShouldTrigger(config_.autoCleanEnabled, cleaning_, fullscreenActive,
+                                           state_.snapshot.ramPercent, config_.autoCleanThresholdPct, nowSec)) {
+            TriggerClean(true);
         }
     } else if (timerId == kTimerToast) {
         KillTimer(hwnd_, kTimerToast);
@@ -593,7 +636,7 @@ void WidgetWindow::OnTimer(UINT_PTR timerId) {
             panelMode_ = PanelMode::Collapsed;
             state_.hovered = HitZone::None;
             ClampPositionAndUpdateLayout();
-            RenderNow();
+            RenderNow(true);
         }
     } else if (timerId == kTimerAnim) {
         if (cleaning_) {
@@ -607,7 +650,7 @@ void WidgetWindow::OnTimer(UINT_PTR timerId) {
         ReloadThemes(true);
         ClampPositionAndUpdateLayout();
         UpdateTrayIcon(true);
-        RenderNow();
+        RenderNow(true);
     } else if (timerId == kTimerProcFeedback) {
         KillTimer(hwnd_, kTimerProcFeedback);
         state_.procFeedbackText.clear();
@@ -672,10 +715,11 @@ void WidgetWindow::OnLButtonDown(int x, int y) {
             KillTimer(hwnd_, kTimerToast);
             panelMode_ = (panelMode_ == PanelMode::Expanded) ? PanelMode::Collapsed : PanelMode::Expanded;
             if (panelMode_ == PanelMode::Expanded) {
-                state_.snapshot = collector_.Sample(true);
+                topProcTick_ = 1;
+                collector_.SampleInstantMemory(state_.snapshot, true);
             }
             ClampPositionAndUpdateLayout();
-            RenderNow();
+            RenderNow(true);
             break;
 
         case HitZone::ToastClose:
@@ -745,6 +789,7 @@ void WidgetWindow::OnLButtonDown(int x, int y) {
 
         case HitZone::ActionAutoClean:
             config_.autoCleanEnabled = !config_.autoCleanEnabled;
+            autoCleanPolicy_.Reset();
             SaveConfig(config_);
             RenderNow();
             break;
@@ -797,6 +842,41 @@ void WidgetWindow::OnMouseWheel(short delta, WPARAM keys) {
     wheelAccum_ = res.newAccum;
     if (res.steps != 0) {
         SetScalePct(config_.scalePct + res.steps * 5);
+    }
+}
+
+void WidgetWindow::OnKeyDown(WPARAM vk) {
+    if (vk == VK_ESCAPE) {
+        if (panelMode_ != PanelMode::Collapsed) {
+            KillTimer(hwnd_, kTimerToast);
+            panelMode_ = PanelMode::Collapsed;
+            state_.hovered = HitZone::None;
+            ClampPositionAndUpdateLayout();
+            RenderNow(true);
+        }
+        return;
+    }
+    const bool ctrlHeld = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    if (ctrlHeld) {
+        if (vk == VK_OEM_PLUS || vk == VK_ADD) {
+            SetScalePct(config_.scalePct + 5);
+            return;
+        }
+        if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) {
+            SetScalePct(config_.scalePct - 5);
+            return;
+        }
+        if (vk == '0' || vk == VK_NUMPAD0) {
+            SetScalePct(100);
+            return;
+        }
+    }
+    if (panelMode_ == PanelMode::Expanded) {
+        if (vk == VK_LEFT) {
+            CycleTheme(-1);
+        } else if (vk == VK_RIGHT) {
+            CycleTheme(1);
+        }
     }
 }
 
@@ -886,6 +966,32 @@ void WidgetWindow::OnContextMenu(POINT screenPt) {
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(autoMenu), L"Auto-clean");
     }
 
+    // Excluded processes management submenu (so excluded apps remain visible outside Top 4)
+    HMENU exclMenu = CreatePopupMenu();
+    if (exclMenu) {
+        if (config_.excludeProcesses.empty()) {
+            AppendMenuW(exclMenu, MF_STRING | MF_GRAYED, 0, L"(None — right-click a Top Process to exclude)");
+        } else {
+            const std::size_t maxExcl = (std::min)(
+                config_.excludeProcesses.size(),
+                static_cast<std::size_t>(kCmdExcludeRemoveMax - kCmdExcludeRemoveBase + 1));
+            for (std::size_t i = 0; i < maxExcl; ++i) {
+                const std::wstring itemLbl = EscapeMenuText(Utf8ToWide(config_.excludeProcesses[i])) + L" (Click to Remove)";
+                AppendMenuW(exclMenu, MF_STRING | MF_CHECKED,
+                            kCmdExcludeRemoveBase + static_cast<UINT>(i), itemLbl.c_str());
+            }
+            AppendMenuW(exclMenu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(exclMenu, MF_STRING, kCmdClearExcludes, L"Clear All Exclusions");
+        }
+        wchar_t exclTitle[48]{};
+        if (config_.excludeProcesses.empty()) {
+            std::swprintf(exclTitle, 48, L"Excluded Processes");
+        } else {
+            std::swprintf(exclTitle, 48, L"Excluded Processes (%zu)", config_.excludeProcesses.size());
+        }
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(exclMenu), exclTitle);
+    }
+
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING | (widgetVisible_ ? MF_CHECKED : 0), kCmdToggleVisible, L"Show Widget");
     AppendMenuW(menu, MF_STRING | (config_.alwaysOnTop ? MF_CHECKED : 0), kCmdToggleTopmost, L"Always on Top");
@@ -893,9 +999,11 @@ void WidgetWindow::OnContextMenu(POINT screenPt) {
     AppendMenuW(menu, MF_STRING | (config_.clickThrough ? MF_CHECKED : 0), kCmdToggleClickThrough, L"Click-through (Pass Mouse)");
     AppendMenuW(menu, MF_STRING | (config_.skipForegroundApp ? MF_CHECKED : 0), kCmdToggleSkipForeground, L"Skip Active Window when Trimming");
     AppendMenuW(menu, MF_STRING | (config_.lockPosition ? MF_CHECKED : 0), kCmdToggleLockPos, L"Lock Position");
-    AppendMenuW(menu, MF_STRING | (config_.hotkeyEnabled ? MF_CHECKED : 0), kCmdToggleHotkey, L"Global Hotkey (Ctrl+Alt+R)");
-    const std::wstring exePath = GetExecutablePath();
-    const bool startupActive = IsStartupEnabled() || IsElevatedStartupTaskEnabled(exePath);
+    const std::wstring hkLabel = L"Global Hotkey (" + Utf8ToWide(activeHotkeyLabel_) +
+                                 ((config_.hotkeyEnabled && !hotkeyRegistered_) ? L" — In Use)" : L")");
+    AppendMenuW(menu, MF_STRING | ((config_.hotkeyEnabled && hotkeyRegistered_) ? MF_CHECKED : 0),
+                kCmdToggleHotkey, hkLabel.c_str());
+    const bool startupActive = IsStartupEnabled() || startupTaskCached_;
     const wchar_t* startupLabel = state_.isElevated
                                       ? L"Start with Windows (Admin, No UAC)"
                                       : L"Start with Windows";
@@ -910,6 +1018,7 @@ void WidgetWindow::OnContextMenu(POINT screenPt) {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING | (checkingUpdates_ ? MF_GRAYED : 0), kCmdCheckUpdates,
                 checkingUpdates_ ? L"Checking for Updates..." : L"Check for Updates...");
+    AppendMenuW(menu, MF_STRING, kCmdCopyDiagnostics, L"Copy Diagnostics");
     AppendMenuW(menu, MF_STRING, kCmdExit, L"Exit RamRocket");
 
     HWND curFg = GetForegroundWindow();
@@ -957,7 +1066,7 @@ void WidgetWindow::OnProcessContextMenu(POINT screenPt, const ProcessRamEntry& e
                                     MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST);
         if (ans == IDYES) {
             const int killed = TerminateProcessGroup(entry.processKey);
-            state_.snapshot = collector_.Sample(panelMode_ == PanelMode::Expanded);
+            collector_.SampleInstantMemory(state_.snapshot, panelMode_ == PanelMode::Expanded);
             wchar_t fb[64]{};
             if (killed > 0) {
                 std::swprintf(fb, 64, L"ENDED %d PROC%ls", killed, killed > 1 ? L"S" : L"");
@@ -1000,7 +1109,6 @@ void WidgetWindow::TriggerProcessTrim(const ProcessRamEntry& entry) {
     cleaning_ = true;
     state_.isCleaning = true;
     state_.animFrame = 0;
-    pendingProcTrimName_ = entry.displayName;
     SetTimer(hwnd_, kTimerAnim, 45, nullptr);
     RenderNow();
 
@@ -1021,8 +1129,7 @@ void WidgetWindow::OnProcessTrimFinished() {
     state_.isCleaning = false;
     state_.lastClean = pendingCleanReport_;
 
-    state_.snapshot = collector_.Sample(panelMode_ == PanelMode::Expanded);
-    PushHistorySample(state_.snapshot);
+    collector_.SampleInstantMemory(state_.snapshot, panelMode_ == PanelMode::Expanded);
     UpdateTrayIcon(false);
 
     if (pendingCleanReport_.trimmedProcessCount > 0) {
@@ -1042,7 +1149,7 @@ void WidgetWindow::TriggerUpdateCheck() {
     checkingUpdates_ = true;
     updateCancel_ = std::make_shared<UpdateCancelState>();
     auto cancel = updateCancel_;
-    const Semver current{RAMROCKET_VER_MAJOR, RAMROCKET_VER_MINOR, RAMROCKET_VER_PATCH, true};
+    const Semver current{RAMROCKET_VER_MAJOR, RAMROCKET_VER_MINOR, RAMROCKET_VER_PATCH, true, {}};
     HWND targetHwnd = hwnd_;
     updateThread_ = std::thread([this, current, cancel, targetHwnd]() {
         pendingUpdateResult_ = CheckLatestGitHubRelease(current, cancel.get());
@@ -1059,38 +1166,70 @@ void WidgetWindow::OnUpdateCheckFinished() {
     checkingUpdates_ = false;
     const UpdateCheckResult res = pendingUpdateResult_;
 
-    auto toWide = [](const std::string& s) -> std::wstring {
-        if (s.empty()) return {};
-        const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-        if (n <= 0) return {};
-        std::wstring out(static_cast<std::size_t>(n), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n);
-        return out;
-    };
-
     wchar_t curVer[32]{};
     std::swprintf(curVer, 32, L"v%d.%d.%d", RAMROCKET_VER_MAJOR, RAMROCKET_VER_MINOR, RAMROCKET_VER_PATCH);
 
     if (!res.ok) {
-        const std::wstring msg = L"Could not check for updates.\n\n" + toWide(res.error);
+        const std::wstring msg = L"Could not check for updates.\n\n" + Utf8ToWide(res.error);
         MessageBoxW(hwnd_, msg.c_str(), L"RamRocket — Check for Updates", MB_OK | MB_ICONWARNING | MB_TOPMOST);
         return;
     }
 
     if (res.hasUpdate && IsTrustedGitHubReleaseUrl(res.releaseUrl)) {
         const std::wstring msg =
-            L"RamRocket " + toWide(res.latestTag) + L" is available (current: " + curVer +
+            L"RamRocket " + Utf8ToWide(res.latestTag) + L" is available (current: " + curVer +
             L").\n\nOpen the GitHub Release page in your browser?";
         const int ans = MessageBoxW(hwnd_, msg.c_str(), L"RamRocket — Update Available",
                                     MB_YESNO | MB_ICONINFORMATION | MB_TOPMOST);
         if (ans == IDYES) {
-            const std::wstring urlW = toWide(res.releaseUrl);
+            const std::wstring urlW = Utf8ToWide(res.releaseUrl);
             ShellExecuteW(hwnd_, L"open", urlW.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         }
     } else {
         const std::wstring msg = L"You are running the latest version (" + std::wstring(curVer) + L").";
         MessageBoxW(hwnd_, msg.c_str(), L"RamRocket — Up to Date", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
     }
+}
+
+void WidgetWindow::CopyDiagnosticsToClipboard() {
+    wchar_t header[512]{};
+    std::swprintf(header, 512,
+                  L"RamRocket v%d.%d.%d | Elevated=%d | DPI=%.2f | Scale=%d%% | Theme=%ls | 3rdMetric=%d | Hotkey=%ls(%d) | Excludes=%zu | StartupTask=%d\r\n",
+                  RAMROCKET_VER_MAJOR, RAMROCKET_VER_MINOR, RAMROCKET_VER_PATCH,
+                  state_.isElevated ? 1 : 0,
+                  dpiScale_,
+                  config_.scalePct,
+                  Utf8ToWide(config_.themeId).c_str(),
+                  static_cast<int>(config_.thirdMetric),
+                  Utf8ToWide(activeHotkeyLabel_).c_str(),
+                  hotkeyRegistered_ ? 1 : 0,
+                  config_.excludeProcesses.size(),
+                  startupTaskCached_ ? 1 : 0);
+    std::wstring diag = header;
+    const std::wstring logs = GetRecentDiagLogs();
+    if (!logs.empty()) {
+        diag += L"--- Recent Events ---\r\n";
+        diag += logs;
+    }
+
+    if (!OpenClipboard(hwnd_)) return;
+    EmptyClipboard();
+    const std::size_t bytes = (diag.size() + 1) * sizeof(wchar_t);
+    HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (mem) {
+        void* dst = GlobalLock(mem);
+        if (dst) {
+            std::memcpy(dst, diag.c_str(), bytes);
+            GlobalUnlock(mem);
+            if (!SetClipboardData(CF_UNICODETEXT, mem)) {
+                GlobalFree(mem);
+            }
+        } else {
+            GlobalFree(mem);
+        }
+    }
+    CloseClipboard();
+    ShowTrayBalloon(L"RamRocket", L"Diagnostics copied to clipboard.");
 }
 
 void WidgetWindow::OnCommand(UINT cmdId) {
@@ -1107,8 +1246,26 @@ void WidgetWindow::OnCommand(UINT cmdId) {
         return;
     }
 
+    if (cmdId >= kCmdExcludeRemoveBase && cmdId <= kCmdExcludeRemoveMax) {
+        const std::size_t idx = static_cast<std::size_t>(cmdId - kCmdExcludeRemoveBase);
+        if (idx < config_.excludeProcesses.size()) {
+            config_.excludeProcesses.erase(config_.excludeProcesses.begin() + static_cast<std::ptrdiff_t>(idx));
+            SaveConfig(config_);
+            RenderNow();
+        }
+        return;
+    }
+
+    if (cmdId == kCmdClearExcludes) {
+        config_.excludeProcesses.clear();
+        SaveConfig(config_);
+        RenderNow();
+        return;
+    }
+
     if (cmdId == kCmdAutoOff) {
         config_.autoCleanEnabled = false;
+        autoCleanPolicy_.Reset();
         SaveConfig(config_);
         RenderNow();
         return;
@@ -1117,6 +1274,7 @@ void WidgetWindow::OnCommand(UINT cmdId) {
     if (cmdId >= kCmdAutoThresholdBase && cmdId < kCmdAutoThresholdBase + ARRAYSIZE(kAutoCleanThresholds)) {
         config_.autoCleanThresholdPct = kAutoCleanThresholds[cmdId - kCmdAutoThresholdBase];
         config_.autoCleanEnabled = true;
+        autoCleanPolicy_.Reset();
         SaveConfig(config_);
         RenderNow();
         return;
@@ -1140,7 +1298,7 @@ void WidgetWindow::OnCommand(UINT cmdId) {
         case kCmdToggleAutoHideFs:
             config_.autoHideFullscreen = !config_.autoHideFullscreen;
             SaveConfig(config_);
-            UpdateFullscreenAutoHide();
+            UpdateFullscreenAutoHide(QueryFullscreenActive());
             break;
 
         case kCmdToggleClickThrough:
@@ -1148,6 +1306,10 @@ void WidgetWindow::OnCommand(UINT cmdId) {
             SaveConfig(config_);
             ApplyClickThroughStyle();
             UpdateTrayIcon(true);
+            if (config_.clickThrough) {
+                ShowTrayBalloon(L"RamRocket — Click-through Enabled",
+                                L"Mouse passes through the widget. Right-click the RamRocket tray icon to disable.");
+            }
             break;
 
         case kCmdToggleSkipForeground:
@@ -1166,9 +1328,12 @@ void WidgetWindow::OnCommand(UINT cmdId) {
                 SaveConfig(config_);
                 collector_.SetThirdMetricMode(nextMode);
                 state_.diskHistory.fill(0);
-                state_.snapshot = collector_.Sample(panelMode_ == PanelMode::Expanded);
+                state_.snapshot.netBytesPerSec = 0;
+                state_.snapshot.netDownBytesPerSec = 0;
+                state_.snapshot.netUpBytesPerSec = 0;
+                collector_.SampleInstantMemory(state_.snapshot, panelMode_ == PanelMode::Expanded);
                 UpdateTrayIcon(true);
-                RenderNow();
+                RenderNow(true);
             }
             break;
         }
@@ -1186,14 +1351,22 @@ void WidgetWindow::OnCommand(UINT cmdId) {
 
         case kCmdReloadThemes:
             ReloadThemes(true);
+            if (!themeWatchActive_.load(std::memory_order_acquire)) {
+                StopThemeWatcher();
+                StartThemeWatcher();
+            }
             ClampPositionAndUpdateLayout();
             UpdateTrayIcon(true);
-            RenderNow();
+            RenderNow(true);
             break;
 
         case kCmdOpenThemesFolder: {
             const std::wstring dir = GetThemesDirectoryPath();
             CreateDirectoryW(dir.c_str(), nullptr);
+            if (!themeWatchActive_.load(std::memory_order_acquire)) {
+                StopThemeWatcher();
+                StartThemeWatcher();
+            }
             ShellExecuteW(hwnd_, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             break;
         }
@@ -1249,23 +1422,41 @@ void WidgetWindow::OnCommand(UINT cmdId) {
         case kCmdToggleStartup: {
             const std::wstring exePath = GetExecutablePath();
             const bool elevTaskOn = IsElevatedStartupTaskEnabled(exePath);
+            startupTaskCached_ = elevTaskOn;
             const bool regRunOn = IsStartupEnabled();
             if (state_.isElevated) {
                 if (elevTaskOn) {
                     if (SetElevatedStartupTaskEnabled(false, exePath)) {
+                        startupTaskCached_ = false;
                         SetStartupEnabled(false);
                     } else {
                         MessageBoxW(hwnd_,
                                     L"Could not remove the elevated startup task from Task Scheduler.",
                                     L"RamRocket", MB_OK | MB_ICONWARNING | MB_TOPMOST);
                     }
-                } else if (SetElevatedStartupTaskEnabled(true, exePath)) {
-                    // Remove HKCU\Run entry once elevated task succeeds to prevent double launch.
-                    SetStartupEnabled(false);
                 } else {
-                    MessageBoxW(hwnd_,
-                                L"Could not register the elevated startup task in Task Scheduler.",
-                                L"RamRocket", MB_OK | MB_ICONWARNING | MB_TOPMOST);
+                    bool proceed = true;
+                    if (!IsPathInAdminProtectedDirectory(exePath)) {
+                        const std::wstring warn =
+                            L"RamRocket is running from a user-writable folder:\n" + exePath +
+                            L"\n\nRegistering a UAC-free Administrator startup task from a user-writable folder "
+                            L"allows any program in your user account to replace the executable before logon.\n\n"
+                            L"For stronger security, move RamRocket to Program Files first.\n\n"
+                            L"Register the elevated startup task anyway?";
+                        proceed = (MessageBoxW(hwnd_, warn.c_str(), L"RamRocket — Security Notice",
+                                               MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST) == IDYES);
+                    }
+                    if (proceed) {
+                        if (SetElevatedStartupTaskEnabled(true, exePath)) {
+                            startupTaskCached_ = true;
+                            // Remove HKCU\Run entry once elevated task succeeds to prevent double launch.
+                            SetStartupEnabled(false);
+                        } else {
+                            MessageBoxW(hwnd_,
+                                        L"Could not register the elevated startup task in Task Scheduler.",
+                                        L"RamRocket", MB_OK | MB_ICONWARNING | MB_TOPMOST);
+                        }
+                    }
                 }
             } else {
                 if (elevTaskOn) {
@@ -1287,7 +1478,7 @@ void WidgetWindow::OnCommand(UINT cmdId) {
             config_.pillY = pillScreenY_;
             SaveConfig(config_);
             ClampPositionAndUpdateLayout();
-            RenderNow();
+            RenderNow(true);
             break;
 
         case kCmdRestartAdmin:
@@ -1300,19 +1491,24 @@ void WidgetWindow::OnCommand(UINT cmdId) {
             TriggerUpdateCheck();
             break;
 
+        case kCmdCopyDiagnostics:
+            CopyDiagnosticsToClipboard();
+            break;
+
         case kCmdExit:
             DestroyWindow(hwnd_);
             break;
     }
 }
 
-void WidgetWindow::TriggerClean() {
+void WidgetWindow::TriggerClean(bool fromAutoClean) {
     if (cleaning_) return;
     if (cleanThread_.joinable()) {
         cleanThread_.join();
     }
 
     cleaning_ = true;
+    cleanTriggeredByAuto_ = fromAutoClean;
     state_.isCleaning = true;
     state_.animFrame = 0;
     SetTimer(hwnd_, kTimerAnim, 45, nullptr);
@@ -1351,11 +1547,19 @@ void WidgetWindow::OnCleanFinished() {
     }
     KillTimer(hwnd_, kTimerAnim);
     cleaning_ = false;
+    const bool wasAuto = cleanTriggeredByAuto_;
+    cleanTriggeredByAuto_ = false;
     state_.isCleaning = false;
     state_.lastClean = pendingCleanReport_;
 
-    state_.snapshot = collector_.Sample(panelMode_ == PanelMode::Expanded);
-    PushHistorySample(state_.snapshot);
+    if (wasAuto) {
+        autoCleanPolicy_.RecordCleanResult(
+            pendingCleanReport_.beforeRamPct,
+            pendingCleanReport_.afterRamPct,
+            pendingCleanReport_.freedInUseBytes);
+    }
+
+    collector_.SampleInstantMemory(state_.snapshot, panelMode_ == PanelMode::Expanded);
     UpdateTrayIcon(false);
 
     if (widgetVisible_ && !hiddenByFullscreen_ && panelMode_ != PanelMode::Expanded) {
@@ -1363,7 +1567,7 @@ void WidgetWindow::OnCleanFinished() {
         ClampPositionAndUpdateLayout();
         SetTimer(hwnd_, kTimerToast, 4500, nullptr);
     }
-    RenderNow();
+    RenderNow(true);
 }
 
 void WidgetWindow::ApplyGlobalHotkey() {
@@ -1372,8 +1576,16 @@ void WidgetWindow::ApplyGlobalHotkey() {
         UnregisterHotKey(hwnd_, kHotkeyCleanId);
         hotkeyRegistered_ = false;
     }
-    if (config_.hotkeyEnabled) {
-        hotkeyRegistered_ = (RegisterHotKey(hwnd_, kHotkeyCleanId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'R') != FALSE);
+    HotkeySpec spec = ParseHotkeySpec(config_.hotkeySpec);
+    if (!spec.valid) {
+        spec = ParseHotkeySpec("Ctrl+Alt+R");
+    }
+    activeHotkeyLabel_ = spec.canonical;
+    if (config_.hotkeyEnabled && spec.valid) {
+        hotkeyRegistered_ = (RegisterHotKey(hwnd_, kHotkeyCleanId, spec.modifiers | MOD_NOREPEAT, spec.vk) != FALSE);
+        if (!hotkeyRegistered_) {
+            DiagLogCode(L"Hotkey", L"RegisterHotKey failed", static_cast<long long>(GetLastError()));
+        }
     }
 }
 
@@ -1385,9 +1597,15 @@ void WidgetWindow::StartThemeWatcher() {
     themeWatchStopEvent_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!themeWatchStopEvent_) return;
 
+    themeWatchActive_.store(true, std::memory_order_release);
     HWND targetHwnd = hwnd_;
     HANDLE stopEvent = themeWatchStopEvent_;
-    themeWatchThread_ = std::thread([dirPath, targetHwnd, stopEvent]() {
+    themeWatchThread_ = std::thread([this, dirPath, targetHwnd, stopEvent]() {
+        struct ActiveReset {
+            std::atomic<bool>& flag;
+            ~ActiveReset() { flag.store(false, std::memory_order_release); }
+        } guard{themeWatchActive_};
+
         ScopedHandle hDir{CreateFileW(
             dirPath.c_str(),
             FILE_LIST_DIRECTORY,
@@ -1446,6 +1664,7 @@ void WidgetWindow::StopThemeWatcher() {
     if (themeWatchThread_.joinable()) {
         themeWatchThread_.join();
     }
+    themeWatchActive_.store(false, std::memory_order_release);
     if (themeWatchStopEvent_) {
         CloseHandle(themeWatchStopEvent_);
         themeWatchStopEvent_ = nullptr;
@@ -1455,12 +1674,8 @@ void WidgetWindow::StopThemeWatcher() {
 void WidgetWindow::PushHistorySample(const SystemSnapshot& snap) {
     const auto ram = static_cast<std::uint8_t>(std::clamp(snap.ramPercent, 0, 100));
     const auto cpu = static_cast<std::uint8_t>(std::clamp(snap.cpuPercent, 0, 100));
-    const int thirdVal = (config_.thirdMetric == ThirdMetricMode::Gpu)
-                             ? snap.gpuPercent
-                             : ((config_.thirdMetric == ThirdMetricMode::Net)
-                                    ? ComputeNetSparklinePercent(snap.netBytesPerSec)
-                                    : snap.diskPercent);
-    const auto third = static_cast<std::uint8_t>(std::clamp(thirdVal, 0, 100));
+    const ThirdMetricView thirdView = ComputeThirdMetricView(snap, config_, state_.theme);
+    const auto third = static_cast<std::uint8_t>(std::clamp(thirdView.sparklinePct, 0, 100));
     if (state_.historyCount < RenderState::kHistoryLen) {
         state_.ramHistory[state_.historyCount] = ram;
         state_.cpuHistory[state_.historyCount] = cpu;
@@ -1478,6 +1693,28 @@ void WidgetWindow::PushHistorySample(const SystemSnapshot& snap) {
     }
 }
 
+std::wstring WidgetWindow::BuildTrayTooltip() const {
+    const ThirdMetricView third = ComputeThirdMetricView(state_.snapshot, config_, state_.theme);
+    const wchar_t* prefix = config_.clickThrough ? L"RamRocket [Click-through]" : L"RamRocket";
+    wchar_t buf[128]{};
+    std::swprintf(buf, ARRAYSIZE(buf), L"%ls - RAM %d%% | CPU %d%% | %ls",
+                  prefix, state_.snapshot.ramPercent, state_.snapshot.cpuPercent, third.trayFragment.c_str());
+    return buf;
+}
+
+void WidgetWindow::ShowTrayBalloon(const wchar_t* title, const wchar_t* body) {
+    if (!hwnd_ || !trayAdded_ || !title || !body) return;
+    NOTIFYICONDATAW nid{};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = hwnd_;
+    nid.uID = kTrayIconId;
+    nid.uFlags = NIF_INFO;
+    nid.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
+    std::wcsncpy(nid.szInfoTitle, title, ARRAYSIZE(nid.szInfoTitle) - 1);
+    std::wcsncpy(nid.szInfo, body, ARRAYSIZE(nid.szInfo) - 1);
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
+
 void WidgetWindow::InitTrayIcon() {
     if (!hwnd_) return;
     NOTIFYICONDATAW nid{};
@@ -1491,31 +1728,16 @@ void WidgetWindow::InitTrayIcon() {
         DestroyIcon(trayIcon_);
         trayIcon_ = nullptr;
     }
-    trayIcon_ = renderer_.CreateTrayIcon(state_.snapshot.ramPercent, state_.theme);
+    const UINT dpi = static_cast<UINT>(std::lround(dpiScale_ * 96.0f));
+    trayIcon_ = renderer_.CreateTrayIcon(state_.snapshot.ramPercent, state_.theme, dpi);
     lastTrayRam_ = state_.snapshot.ramPercent;
-    lastTrayCpu_ = state_.snapshot.cpuPercent;
-    lastTrayThird_ = (config_.thirdMetric == ThirdMetricMode::Gpu)
-                         ? static_cast<std::uint64_t>(state_.snapshot.gpuPercent)
-                         : ((config_.thirdMetric == ThirdMetricMode::Net)
-                                ? state_.snapshot.netBytesPerSec
-                                : static_cast<std::uint64_t>(state_.snapshot.diskPercent));
+    lastTrayTip_ = BuildTrayTooltip();
+
     HICON fallbackIcon = static_cast<HICON>(LoadImageW(
         hInstance_, MAKEINTRESOURCEW(kAppIconResId), IMAGE_ICON,
         GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR | LR_SHARED));
     nid.hIcon = trayIcon_ ? trayIcon_ : (fallbackIcon ? fallbackIcon : LoadIconW(nullptr, IDI_APPLICATION));
-
-    const wchar_t* prefix = config_.clickThrough ? L"RamRocket [Click-through]" : L"RamRocket";
-    if (config_.thirdMetric == ThirdMetricMode::Net) {
-        const std::wstring netStr = FormatNetRateCompact(state_.snapshot.netBytesPerSec);
-        std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"%ls - RAM %d%% | CPU %d%% | Net %ls/s",
-                      prefix, state_.snapshot.ramPercent, state_.snapshot.cpuPercent, netStr.c_str());
-    } else if (config_.thirdMetric == ThirdMetricMode::Gpu) {
-        std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"%ls - RAM %d%% | CPU %d%% | GPU %d%%",
-                      prefix, state_.snapshot.ramPercent, state_.snapshot.cpuPercent, state_.snapshot.gpuPercent);
-    } else {
-        std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"%ls - RAM %d%% | CPU %d%% | Disk %d%%",
-                      prefix, state_.snapshot.ramPercent, state_.snapshot.cpuPercent, state_.snapshot.diskPercent);
-    }
+    std::wcsncpy(nid.szTip, lastTrayTip_.c_str(), ARRAYSIZE(nid.szTip) - 1);
 
     if (Shell_NotifyIconW(NIM_ADD, &nid)) {
         trayAdded_ = true;
@@ -1526,13 +1748,10 @@ void WidgetWindow::UpdateTrayIcon(bool forceIconRefresh) {
     if (!hwnd_ || !trayAdded_) return;
 
     const int ram = state_.snapshot.ramPercent;
-    const int cpu = state_.snapshot.cpuPercent;
-    const std::uint64_t thirdVal = (config_.thirdMetric == ThirdMetricMode::Gpu)
-                                       ? static_cast<std::uint64_t>(state_.snapshot.gpuPercent)
-                                       : ((config_.thirdMetric == ThirdMetricMode::Net)
-                                              ? state_.snapshot.netBytesPerSec
-                                              : static_cast<std::uint64_t>(state_.snapshot.diskPercent));
-    if (!forceIconRefresh && ram == lastTrayRam_ && cpu == lastTrayCpu_ && thirdVal == lastTrayThird_) {
+    const std::wstring tip = BuildTrayTooltip();
+    const bool iconChanged = forceIconRefresh || (ram != lastTrayRam_);
+    const bool tipChanged = (tip != lastTrayTip_);
+    if (!iconChanged && !tipChanged) {
         return;
     }
 
@@ -1540,23 +1759,14 @@ void WidgetWindow::UpdateTrayIcon(bool forceIconRefresh) {
     nid.cbSize = sizeof(nid);
     nid.hWnd = hwnd_;
     nid.uID = kTrayIconId;
-    nid.uFlags = NIF_TIP;
-
-    const wchar_t* prefix = config_.clickThrough ? L"RamRocket [Click-through]" : L"RamRocket";
-    if (config_.thirdMetric == ThirdMetricMode::Net) {
-        const std::wstring netStr = FormatNetRateCompact(state_.snapshot.netBytesPerSec);
-        std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"%ls - RAM %d%% | CPU %d%% | Net %ls/s",
-                      prefix, ram, cpu, netStr.c_str());
-    } else if (config_.thirdMetric == ThirdMetricMode::Gpu) {
-        std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"%ls - RAM %d%% | CPU %d%% | GPU %d%%",
-                      prefix, ram, cpu, state_.snapshot.gpuPercent);
-    } else {
-        std::swprintf(nid.szTip, ARRAYSIZE(nid.szTip), L"%ls - RAM %d%% | CPU %d%% | Disk %d%%",
-                      prefix, ram, cpu, state_.snapshot.diskPercent);
+    if (tipChanged) {
+        nid.uFlags |= NIF_TIP;
+        std::wcsncpy(nid.szTip, tip.c_str(), ARRAYSIZE(nid.szTip) - 1);
     }
 
-    if (forceIconRefresh || ram != lastTrayRam_) {
-        HICON nextIcon = renderer_.CreateTrayIcon(ram, state_.theme);
+    if (iconChanged) {
+        const UINT dpi = static_cast<UINT>(std::lround(dpiScale_ * 96.0f));
+        HICON nextIcon = renderer_.CreateTrayIcon(ram, state_.theme, dpi);
         if (nextIcon) {
             if (trayIcon_) DestroyIcon(trayIcon_);
             trayIcon_ = nextIcon;
@@ -1566,9 +1776,10 @@ void WidgetWindow::UpdateTrayIcon(bool forceIconRefresh) {
     }
 
     lastTrayRam_ = ram;
-    lastTrayCpu_ = cpu;
-    lastTrayThird_ = thirdVal;
-    Shell_NotifyIconW(NIM_MODIFY, &nid);
+    lastTrayTip_ = tip;
+    if (nid.uFlags != 0) {
+        Shell_NotifyIconW(NIM_MODIFY, &nid);
+    }
 }
 
 void WidgetWindow::RemoveTrayIcon() {

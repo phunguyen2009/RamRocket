@@ -2,13 +2,17 @@
 // Copyright (c) 2026 Nguyen Hoang Phu
 
 #include "config.hpp"
+#include "metrics_math.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cerrno>
 #include <climits>
+#include <cstdio>
 #include <cstdlib>
 #include <cwchar>
+#include <mutex>
 
 namespace ramrocket {
 
@@ -53,8 +57,21 @@ bool AtomicWriteTextFile(const std::wstring& path, const std::string& content, D
         return false;
     }
 
-    if (!MoveFileExW(tmpPath.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        if (outError) *outError = GetLastError();
+    DWORD lastMoveErr = ERROR_SUCCESS;
+    bool moved = false;
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        if (MoveFileExW(tmpPath.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            moved = true;
+            break;
+        }
+        lastMoveErr = GetLastError();
+        if (lastMoveErr != ERROR_ACCESS_DENIED && lastMoveErr != ERROR_SHARING_VIOLATION) {
+            break;
+        }
+        Sleep(15);
+    }
+    if (!moved) {
+        if (outError) *outError = lastMoveErr;
         DeleteFileW(tmpPath.c_str());
         return false;
     }
@@ -105,15 +122,67 @@ std::string ToLowerAscii(std::string s) {
     return s;
 }
 
+std::wstring Utf8ToWide(const std::string& s) {
+    if (s.empty()) return {};
+    const int needed = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    if (needed <= 0) return {};
+    std::wstring out(static_cast<std::size_t>(needed), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), needed);
+    return out;
+}
+
+std::string WideToUtf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    const int needed = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()),
+                                           nullptr, 0, nullptr, nullptr);
+    if (needed <= 0) return {};
+    std::string out(static_cast<std::size_t>(needed), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()),
+                        out.data(), needed, nullptr, nullptr);
+    return out;
+}
+
 std::string NormalizeProcessNameKey(const std::string& raw) {
-    std::string k = ToLowerAscii(TrimAscii(raw));
+    std::string trimmed = TrimAscii(raw);
+    if (trimmed.empty()) return {};
+
+    // Case-fold via Windows Unicode casing when non-ASCII bytes are present.
+    bool hasNonAscii = false;
+    for (unsigned char c : trimmed) {
+        if (c >= 0x80u) { hasNonAscii = true; break; }
+    }
+    std::string k;
+    if (hasNonAscii) {
+        std::wstring wide = Utf8ToWide(trimmed);
+        if (!wide.empty()) {
+            CharLowerBuffW(wide.data(), static_cast<DWORD>(wide.size()));
+            k = WideToUtf8(wide);
+        } else {
+            k = ToLowerAscii(std::move(trimmed));
+        }
+    } else {
+        k = ToLowerAscii(std::move(trimmed));
+    }
+
     if (k.size() > 4 && k.compare(k.size() - 4, 4, ".exe") == 0) {
         k.resize(k.size() - 4);
     }
     if (k.size() > 64) {
-        k.resize(64);
+        std::size_t cut = 64;
+        // Back off UTF-8 continuation bytes (10xxxxxx) so truncation never produces invalid UTF-8.
+        while (cut > 0 && (static_cast<unsigned char>(k[cut]) & 0xC0u) == 0x80u) {
+            --cut;
+        }
+        k.resize(cut);
     }
     return k;
+}
+
+std::string WideExeToProcessKey(const wchar_t* exeFile) {
+    if (!exeFile || exeFile[0] == L'\0') return {};
+    std::wstring w(exeFile);
+    CharLowerBuffW(w.data(), static_cast<DWORD>(w.size()));
+    return NormalizeProcessNameKey(WideToUtf8(w));
 }
 
 std::vector<std::string> ParseExcludeList(const std::string& csv) {
@@ -183,8 +252,17 @@ bool TryParseInt(const std::string& v, int& out) {
 }
 
 std::string ReadSmallFile(const std::wstring& path, std::uint64_t maxBytes) {
-    ScopedHandle hFile{CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+    HANDLE raw = INVALID_HANDLE_VALUE;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        raw = CreateFileW(path.c_str(), GENERIC_READ,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (raw != INVALID_HANDLE_VALUE) break;
+        const DWORD err = GetLastError();
+        if (err != ERROR_SHARING_VIOLATION && err != ERROR_LOCK_VIOLATION) break;
+        Sleep(25);
+    }
+    ScopedHandle hFile{raw};
     if (!hFile.h || hFile.h == INVALID_HANDLE_VALUE) return {};
 
     LARGE_INTEGER sz{};
@@ -200,6 +278,49 @@ std::string ReadSmallFile(const std::wstring& path, std::uint64_t maxBytes) {
         }
     }
     return data;
+}
+
+namespace {
+std::mutex gDiagMutex;
+constexpr std::size_t kMaxDiagEntries = 24;
+std::array<std::wstring, kMaxDiagEntries> gDiagRing;
+std::size_t gDiagHead = 0;
+std::size_t gDiagCount = 0;
+} // namespace
+
+void DiagLog(const wchar_t* tag, const std::wstring& msg) {
+    std::wstring line = L"[RamRocket][";
+    line += (tag ? tag : L"INFO");
+    line += L"] ";
+    line += msg;
+    {
+        std::lock_guard<std::mutex> lk(gDiagMutex);
+        const std::size_t idx = (gDiagHead + gDiagCount) % kMaxDiagEntries;
+        gDiagRing[idx] = line;
+        if (gDiagCount < kMaxDiagEntries) {
+            ++gDiagCount;
+        } else {
+            gDiagHead = (gDiagHead + 1) % kMaxDiagEntries;
+        }
+    }
+    line += L"\r\n";
+    OutputDebugStringW(line.c_str());
+}
+
+void DiagLogCode(const wchar_t* tag, const wchar_t* prefix, long long code) {
+    wchar_t buf[160]{};
+    std::swprintf(buf, 160, L"%ls (%lld)", prefix ? prefix : L"code", code);
+    DiagLog(tag, buf);
+}
+
+std::wstring GetRecentDiagLogs() {
+    std::lock_guard<std::mutex> lk(gDiagMutex);
+    std::wstring out;
+    for (std::size_t i = 0; i < gDiagCount; ++i) {
+        out += gDiagRing[(gDiagHead + i) % kMaxDiagEntries];
+        out += L"\r\n";
+    }
+    return out;
 }
 
 std::wstring GetExecutablePath() {
@@ -260,7 +381,7 @@ AppConfig ParseConfigText(const std::string& content) {
                 sawY = true;
             }
         } else if (key == "theme" && !val.empty()) {
-            cfg.themeId = val;
+            cfg.themeId = ToLowerAscii(val);
         } else if (key == "always_on_top") {
             cfg.alwaysOnTop = ParseBoolAscii(val, cfg.alwaysOnTop);
         } else if (key == "lock_position") {
@@ -287,6 +408,11 @@ AppConfig ParseConfigText(const std::string& content) {
             }
         } else if (key == "hotkey_enabled") {
             cfg.hotkeyEnabled = ParseBoolAscii(val, cfg.hotkeyEnabled);
+        } else if (key == "hotkey" && !val.empty()) {
+            const HotkeySpec spec = ParseHotkeySpec(val);
+            if (spec.valid) {
+                cfg.hotkeySpec = spec.canonical;
+            }
         } else if (key == "follow_system_theme") {
             cfg.followSystemTheme = ParseBoolAscii(val, cfg.followSystemTheme);
         } else if (key == "dark_theme" && !val.empty()) {
@@ -332,6 +458,9 @@ std::string SerializeConfigText(const AppConfig& cfg) {
     out += std::string("auto_clean_enabled=") + (cfg.autoCleanEnabled ? "1\n" : "0\n");
     out += "auto_clean_threshold_pct=" + std::to_string(std::clamp(cfg.autoCleanThresholdPct, 50, 98)) + "\n";
     out += std::string("hotkey_enabled=") + (cfg.hotkeyEnabled ? "1\n" : "0\n");
+    if (!cfg.hotkeySpec.empty() && cfg.hotkeySpec != "Ctrl+Alt+R") {
+        out += "hotkey=" + cfg.hotkeySpec + "\n";
+    }
     out += std::string("follow_system_theme=") + (cfg.followSystemTheme ? "1\n" : "0\n");
     out += "dark_theme=" + (cfg.darkThemeId.empty() ? std::string("obsidian-glass") : cfg.darkThemeId) + "\n";
     out += "light_theme=" + (cfg.lightThemeId.empty() ? std::string("mica-daylight") : cfg.lightThemeId) + "\n";
@@ -402,19 +531,30 @@ AppConfig LoadConfig() {
 
 bool SaveConfig(const AppConfig& cfg) {
     const std::string content = SerializeConfigText(cfg);
-    DWORD err = ERROR_SUCCESS;
-    if (AtomicWriteTextFile(GetConfigFilePath(), content, &err)) {
-        return true;
-    }
-    if (err == ERROR_ACCESS_DENIED || err == ERROR_WRITE_PROTECT) {
-        const std::wstring fallback = GetFallbackConfigFilePath();
-        if (!fallback.empty()) {
-            const auto slash = fallback.find_last_of(L"\\/");
-            if (slash != std::wstring::npos) {
-                CreateDirectoryW(fallback.substr(0, slash).c_str(), nullptr);
-            }
-            return AtomicWriteTextFile(fallback, content);
+    static const bool kPortableDirWritable = IsDirectoryWritable(GetExecutableDir());
+    if (kPortableDirWritable) {
+        DWORD err = ERROR_SUCCESS;
+        if (AtomicWriteTextFile(GetConfigFilePath(), content, &err)) {
+            return true;
         }
+        // Only fall back to %APPDATA% if the folder itself is now non-writable,
+        // avoiding silent config splits from transient Defender/OneDrive file locks.
+        if (IsDirectoryWritable(GetExecutableDir())) {
+            DiagLogCode(L"Config", L"Portable config.ini save failed under transient lock", static_cast<long long>(err));
+            return false;
+        }
+    }
+    const std::wstring fallback = GetFallbackConfigFilePath();
+    if (!fallback.empty()) {
+        const auto slash = fallback.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) {
+            CreateDirectoryW(fallback.substr(0, slash).c_str(), nullptr);
+        }
+        const bool ok = AtomicWriteTextFile(fallback, content);
+        if (!ok) {
+            DiagLog(L"Config", L"Fallback %APPDATA% config.ini save failed");
+        }
+        return ok;
     }
     return false;
 }

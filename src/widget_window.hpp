@@ -12,8 +12,10 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <chrono>
 #include <memory>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -45,16 +47,18 @@ private:
 
     void UpdateDpi();
     float EffectiveScale() const;
+    float EffectiveScaleForWorkArea(const RECT& work, PanelMode mode) const;
     void SetScalePct(int newScalePct);
     void ComputeDefaultPositionIfNeeded();
     void ClampPositionAndUpdateLayout();
-    void RenderNow();
+    void RenderNow(bool force = false);
 
     void ReloadThemes(bool keepCurrentId);
     void ApplyThemeIndex(std::size_t idx, bool persist);
     void CycleTheme(int delta);
     void SyncSystemTheme(bool persistIfChanged);
-    void UpdateFullscreenAutoHide();
+    bool QueryFullscreenActive() const;
+    void UpdateFullscreenAutoHide(bool fullscreenActive);
 
     void OnTimer(UINT_PTR timerId);
     void OnMouseMove(int x, int y);
@@ -62,23 +66,27 @@ private:
     void OnLButtonDown(int x, int y);
     void OnLButtonUp(int x, int y);
     void OnMouseWheel(short delta, WPARAM keys);
+    void OnKeyDown(WPARAM vk);
     void OnContextMenu(POINT screenPt);
     void OnProcessContextMenu(POINT screenPt, const ProcessRamEntry& entry);
     void OnCommand(UINT cmdId);
 
-    void TriggerClean();
+    void TriggerClean(bool fromAutoClean = false);
     void OnCleanFinished();
     void TriggerProcessTrim(const ProcessRamEntry& entry);
     void OnProcessTrimFinished();
     void ToggleExcludeProcess(const std::string& procKey);
     void TriggerUpdateCheck();
     void OnUpdateCheckFinished();
+    void CopyDiagnosticsToClipboard();
 
     void StartThemeWatcher();
     void StopThemeWatcher();
     void ApplyGlobalHotkey();
 
     void PushHistorySample(const SystemSnapshot& snap);
+    std::wstring BuildTrayTooltip() const;
+    void ShowTrayBalloon(const wchar_t* title, const wchar_t* body);
     void InitTrayIcon();
     void UpdateTrayIcon(bool forceIconRefresh = false);
     void RemoveTrayIcon();
@@ -114,8 +122,8 @@ private:
     int wheelAccum_ = 0;
 
     bool cleaning_ = false;
+    bool cleanTriggeredByAuto_ = false;
     CleanReport pendingCleanReport_{};
-    std::wstring pendingProcTrimName_;
     std::thread cleanThread_;
     bool checkingUpdates_ = false;
     UpdateCheckResult pendingUpdateResult_{};
@@ -123,15 +131,20 @@ private:
     std::thread updateThread_;
     HWND lastExternalFg_ = nullptr;
     HANDLE themeWatchStopEvent_ = nullptr;
+    std::atomic<bool> themeWatchActive_{false};
     std::thread themeWatchThread_;
     bool hotkeyRegistered_ = false;
-    std::chrono::steady_clock::time_point lastAutoCleanTime_{};
-    bool hasAutoCleanedOnce_ = false;
+    std::string activeHotkeyLabel_ = "Ctrl+Alt+R";
+    AutoCleanPolicy autoCleanPolicy_{};
+    bool startupTaskCached_ = false;
+    unsigned int topProcTick_ = 0;
+
+    std::uint64_t lastRenderHash_ = 0;
+    bool hasRenderedOnce_ = false;
 
     HICON trayIcon_ = nullptr;
     int lastTrayRam_ = -1;
-    int lastTrayCpu_ = -1;
-    std::uint64_t lastTrayThird_ = static_cast<std::uint64_t>(-1);
+    std::wstring lastTrayTip_;
     ULONGLONG lastTrayShowTick_ = 0;
     bool trayAdded_ = false;
     UINT taskbarCreatedMsg_ = 0;

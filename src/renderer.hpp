@@ -122,8 +122,22 @@ struct ScaledFontSpec {
 };
 
 ScaledFontSpec ComputeScaledFontSpec(float scale);
+ColorArgb ChooseCheckmarkColor(ColorArgb accent);
 std::uint32_t CompositeClearTypeMaskPixel(std::uint32_t dstPremul, std::uint32_t maskRgb,
                                           ColorArgb fg, float alphaScale);
+
+struct ThirdMetricView {
+    std::wstring label;
+    std::wstring compactLabel;
+    std::wstring valueText;
+    std::wstring trayFragment;
+    int sparklinePct = 0;
+    ColorArgb valueColor{};
+    ColorArgb vizColor{};
+};
+
+ThirdMetricView ComputeThirdMetricView(const SystemSnapshot& snap, const AppConfig& cfg, const Theme& theme);
+std::uint64_t ComputeRenderFingerprint(const WidgetLayout& layout, const RenderState& state);
 
 WidgetLayout ComputeWidgetLayout(float dpiScale, PanelMode mode, bool openBelow, const Theme& theme);
 HitZone HitTestLayout(const WidgetLayout& layout, int x, int y);
@@ -139,7 +153,7 @@ public:
     bool IsInitialized() const { return gdiplusReady_; }
     bool RenderToLayeredWindow(HWND hwnd, int winScreenX, int winScreenY,
                                const WidgetLayout& layout, const RenderState& state);
-    HICON CreateTrayIcon(int ramPercent, const Theme& theme) const;
+    HICON CreateTrayIcon(int ramPercent, const Theme& theme, UINT dpi = 0) const;
 
 private:
     struct CachedFonts {

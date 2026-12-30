@@ -86,6 +86,7 @@ struct Theme {
 };
 
 bool ParseHexColor(const std::string& hex, ColorArgb& out);
+bool IsLightColor(ColorArgb c);
 bool IsLightTheme(const Theme& t);
 Theme MakeDefaultTheme();
 Theme ParseThemeText(const std::string& id, const std::string& content);

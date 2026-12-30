@@ -44,6 +44,7 @@ struct AppConfig {
     bool autoCleanEnabled = false;
     int autoCleanThresholdPct = 85;
     bool hotkeyEnabled = true;
+    std::string hotkeySpec = "Ctrl+Alt+R";
     bool followSystemTheme = false;
     std::string darkThemeId = "obsidian-glass";
     std::string lightThemeId = "mica-daylight";
@@ -56,7 +57,10 @@ struct AppConfig {
 
 std::string TrimAscii(const std::string& s);
 std::string ToLowerAscii(std::string s);
+std::wstring Utf8ToWide(const std::string& s);
+std::string WideToUtf8(const std::wstring& w);
 std::string NormalizeProcessNameKey(const std::string& raw);
+std::string WideExeToProcessKey(const wchar_t* exeFile);
 std::vector<std::string> ParseExcludeList(const std::string& csv);
 std::string SerializeExcludeList(const std::vector<std::string>& items);
 bool IsProcessExcluded(const std::string& procKey, const std::vector<std::string>& excluded);
@@ -64,6 +68,10 @@ void StripUtf8Bom(std::string& line);
 bool ParseBoolAscii(const std::string& v, bool fallback);
 bool TryParseInt(const std::string& v, int& out);
 std::string ReadSmallFile(const std::wstring& path, std::uint64_t maxBytes = 65536);
+
+void DiagLog(const wchar_t* tag, const std::wstring& msg);
+void DiagLogCode(const wchar_t* tag, const wchar_t* prefix, long long code);
+std::wstring GetRecentDiagLogs();
 
 std::wstring GetExecutablePath();
 std::wstring GetExecutableDir();

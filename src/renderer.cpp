@@ -102,6 +102,42 @@ const std::array<std::uint8_t, 256>& BrightTextGammaLut() {
     return lut;
 }
 
+std::uint32_t CompositeClearTypeMaskPixelFast(
+    std::uint32_t dstPremul, std::uint32_t maskRgb,
+    ColorArgb fg, int fgA, bool brightBoost) {
+    const int mr = static_cast<int>((maskRgb >> 16) & 0xFFu);
+    const int mg = static_cast<int>((maskRgb >> 8) & 0xFFu);
+    const int mb = static_cast<int>(maskRgb & 0xFFu);
+    int cov = (mr * 77 + mg * 150 + mb * 29 + 128) >> 8;
+    if (cov <= 0) return dstPremul;
+
+    if (brightBoost) {
+        cov = static_cast<int>(BrightTextGammaLut()[static_cast<std::size_t>(std::clamp(cov, 0, 255))]);
+    }
+
+    const int sa = (cov * fgA + 127) / 255;
+    if (sa <= 0) return dstPremul;
+
+    const int sr = (static_cast<int>(fg.r) * sa + 127) / 255;
+    const int sg = (static_cast<int>(fg.g) * sa + 127) / 255;
+    const int sb = (static_cast<int>(fg.b) * sa + 127) / 255;
+
+    const int da = static_cast<int>((dstPremul >> 24) & 0xFFu);
+    const int dr = static_cast<int>((dstPremul >> 16) & 0xFFu);
+    const int dg = static_cast<int>((dstPremul >> 8) & 0xFFu);
+    const int db = static_cast<int>(dstPremul & 0xFFu);
+    const int invSa = 255 - sa;
+
+    const int oa = std::clamp(sa + (da * invSa + 127) / 255, 0, 255);
+    const int or_ = std::clamp(sr + (dr * invSa + 127) / 255, 0, oa);
+    const int og = std::clamp(sg + (dg * invSa + 127) / 255, 0, oa);
+    const int ob = std::clamp(sb + (db * invSa + 127) / 255, 0, oa);
+    return (static_cast<std::uint32_t>(oa) << 24) |
+           (static_cast<std::uint32_t>(or_) << 16) |
+           (static_cast<std::uint32_t>(og) << 8) |
+           static_cast<std::uint32_t>(ob);
+}
+
 struct ClearTypeTarget {
     HDC maskDc = nullptr;
     std::uint32_t* maskBits = nullptr;
@@ -115,6 +151,14 @@ struct ClearTypeTarget {
     void Draw(HFONT hFont, ColorArgb color, const wchar_t* text, const RectI& rect, UINT alignFlags) const {
         if (!maskDc || !maskBits || !pixels || !hFont || !text || text[0] == L'\0') return;
         if (rect.w <= 0 || rect.h <= 0) return;
+
+        // Hoist per-string alpha & brightness checks outside the pixel loop.
+        const float clampedScale = std::clamp(alphaScale, 0.0f, 1.0f);
+        const int fgA = std::clamp(static_cast<int>(std::lround(static_cast<float>(color.a) * clampedScale)), 0, 255);
+        if (fgA <= 0) return;
+        const int fgLuma = (static_cast<int>(color.r) * 77 + static_cast<int>(color.g) * 150 +
+                            static_cast<int>(color.b) * 29 + 128) >> 8;
+        const bool brightBoost = (fgLuma >= 140);
 
         // Vertical pad preserves DT_VCENTER while preventing ascender/descender clipping at small scales.
         constexpr int kVPad = 3;
@@ -150,7 +194,7 @@ struct ClearTypeTarget {
                 const std::uint32_t mp = mRow[x];
                 if ((mp & 0x00FFFFFFu) != 0u) {
                     const std::size_t dx = static_cast<std::size_t>(dstBaseX + x);
-                    dRow[dx] = CompositeClearTypeMaskPixel(dRow[dx], mp, color, alphaScale);
+                    dRow[dx] = CompositeClearTypeMaskPixelFast(dRow[dx], mp, color, fgA, brightBoost);
                 }
             }
         }
@@ -342,7 +386,8 @@ void DrawCheckboxShape(Gdiplus::Graphics& g, const RectI& r, bool checked, bool 
     if (checked) {
         Gdiplus::SolidBrush fill(ToGpColor(t.accent, alphaScale));
         g.FillPath(&fill, &bp);
-        Gdiplus::Pen checkPen(Gdiplus::Color(static_cast<BYTE>(255 * alphaScale), 12, 16, 24),
+        const ColorArgb tick = ChooseCheckmarkColor(t.accent);
+        Gdiplus::Pen checkPen(ToGpColor(tick, alphaScale),
                               (std::max)(1.6f, 1.8f * scale));
         checkPen.SetStartCap(Gdiplus::LineCapRound);
         checkPen.SetEndCap(Gdiplus::LineCapRound);
@@ -656,15 +701,11 @@ void DrawPillShapes(Gdiplus::Graphics& g, const WidgetLayout& l, const RenderSta
     }
 
     // Metric tiles, pixel-crisp vertical dividers & micro progress bars / live sparklines
-    const int thirdPct = (st.config.thirdMetric == ThirdMetricMode::Gpu)
-                             ? st.snapshot.gpuPercent
-                             : ((st.config.thirdMetric == ThirdMetricMode::Net)
-                                    ? ComputeNetSparklinePercent(st.snapshot.netBytesPerSec)
-                                    : st.snapshot.diskPercent);
+    const ThirdMetricView third = ComputeThirdMetricView(st.snapshot, st.config, t);
     const int values[3] = {
         st.snapshot.ramPercent,
         st.snapshot.cpuPercent,
-        thirdPct
+        third.sparklinePct
     };
     const std::array<std::uint8_t, RenderState::kHistoryLen>* histories[3] = {
         &st.ramHistory,
@@ -692,9 +733,8 @@ void DrawPillShapes(Gdiplus::Graphics& g, const WidgetLayout& l, const RenderSta
         }
 
         if (t.layout != LayoutStyle::Compact) {
-            const ColorArgb vizColor = (mIdx == 2 && st.config.thirdMetric == ThirdMetricMode::Net)
-                                           ? ((st.snapshot.netBytesPerSec >= 1024ULL * 1024) ? t.accent : t.okColor)
-                                           : MetricLevelColor(values[mIdx], t, mIdx == 0);
+            const ColorArgb vizColor = (mIdx == 2) ? third.vizColor
+                                                   : MetricLevelColor(values[mIdx], t, mIdx == 0);
             const float inset = (t.layout == LayoutStyle::Cards) ? 6.0f * sc : 8.0f * sc;
             if (t.metricStyle == MetricStyle::Sparkline) {
                 const float spH = (std::max)(6.0f, std::round(11.0f * sc));
@@ -749,21 +789,22 @@ void DrawToastTexts(const ClearTypeTarget& ct, const WidgetLayout& l, const Rend
             {tx - 1, l.panelRect.y + S(30.0f, sc), tw, S(30.0f, sc)}, DT_LEFT | DT_VCENTER);
 
     wchar_t subBuf[128]{};
+    const wchar_t* modTag = st.lastClean.ntModifiedFlushed ? L" + Mod" : L"";
     if (st.lastClean.isElevated && st.lastClean.ntStandbyPurged) {
         const std::wstring cacheStr = FormatBytesCompact(st.lastClean.freedCacheBytes);
-        std::swprintf(subBuf, 128, L"RAM %d%% -> %d%%  |  Standby -%ls",
-                      st.lastClean.beforeRamPct, st.lastClean.afterRamPct, cacheStr.c_str());
+        std::swprintf(subBuf, 128, L"RAM %d%% -> %d%%  |  Standby -%ls%ls",
+                      st.lastClean.beforeRamPct, st.lastClean.afterRamPct, cacheStr.c_str(), modTag);
     } else if (!st.lastClean.isElevated) {
         std::swprintf(subBuf, 128, L"RAM %d%% -> %d%%  |  %d procs (user mode)",
                       st.lastClean.beforeRamPct, st.lastClean.afterRamPct,
                       st.lastClean.trimmedProcessCount);
     } else if (st.lastClean.ntWorkingSetEmptied) {
-        std::swprintf(subBuf, 128, L"RAM %d%% -> %d%%  |  system-wide trim",
-                      st.lastClean.beforeRamPct, st.lastClean.afterRamPct);
+        std::swprintf(subBuf, 128, L"RAM %d%% -> %d%%  |  system-wide trim%ls",
+                      st.lastClean.beforeRamPct, st.lastClean.afterRamPct, modTag);
     } else {
-        std::swprintf(subBuf, 128, L"RAM %d%% -> %d%%  |  %d procs trimmed",
+        std::swprintf(subBuf, 128, L"RAM %d%% -> %d%%  |  %d procs trimmed%ls",
                       st.lastClean.beforeRamPct, st.lastClean.afterRamPct,
-                      st.lastClean.trimmedProcessCount);
+                      st.lastClean.trimmedProcessCount, modTag);
     }
     ct.Draw(f.body, t.textMuted, subBuf,
             {tx, l.panelRect.y + S(65.0f, sc), tw, S(18.0f, sc)}, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
@@ -805,24 +846,47 @@ void DrawExpandedTexts(const ClearTypeTarget& ct, const WidgetLayout& l, const R
     curY += S(16.0f, sc);
 
     const int rowH = S(16.0f, sc);
-    auto drawStatRow = [&](const wchar_t* k, const std::wstring& v) {
-        ct.Draw(f.body, t.labelColor, k, {padX, curY, innerW * 45 / 100, rowH}, DT_LEFT | DT_VCENTER);
-        ct.Draw(f.body, t.textColor, v.c_str(), {padX + innerW * 40 / 100, curY, innerW * 60 / 100, rowH}, DT_RIGHT | DT_VCENTER);
+    const int keyColW = innerW * 42 / 100;
+    const int valColX = padX + keyColW + S(2.0f, sc);
+    const int valColW = (std::max)(20, innerW - keyColW - S(2.0f, sc));
+    auto pressureColor = [&](PressureLevel lvl) -> ColorArgb {
+        if (lvl == PressureLevel::Crit) return t.critColor;
+        if (lvl == PressureLevel::Warn) return t.warnColor;
+        return t.textColor;
+    };
+    auto drawStatRow = [&](const wchar_t* k, const std::wstring& v, ColorArgb valCol) {
+        ct.Draw(f.body, t.labelColor, k, {padX, curY, keyColW, rowH}, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+        ct.Draw(f.body, valCol, v.c_str(), {valColX, curY, valColW, rowH}, DT_RIGHT | DT_VCENTER | DT_END_ELLIPSIS);
         curY += rowH;
     };
 
+    const ColorArgb commitCol = pressureColor(
+        ClassifyCommitPressure(st.snapshot.commitTotalBytes, st.snapshot.commitLimitBytes));
+    const ColorArgb kernelCol = pressureColor(
+        ClassifyKernelNonpagedPressure(st.snapshot.kernelNonpagedBytes, st.snapshot.totalPhysBytes));
+
     drawStatRow(L"Physical", FormatBytesHuman(st.snapshot.usedPhysBytes) + L" / " +
-                                 FormatBytesHuman(st.snapshot.totalPhysBytes));
+                                 FormatBytesHuman(st.snapshot.totalPhysBytes),
+                t.textColor);
     drawStatRow(L"Commit", FormatBytesHuman(st.snapshot.commitTotalBytes) + L" / " +
-                               FormatBytesHuman(st.snapshot.commitLimitBytes));
+                               FormatBytesHuman(st.snapshot.commitLimitBytes),
+                commitCol);
     drawStatRow(L"Kernel NP / P", FormatBytesCompact(st.snapshot.kernelNonpagedBytes) + L" / " +
-                                      FormatBytesCompact(st.snapshot.kernelPagedBytes));
-    drawStatRow(L"System Cache", FormatBytesCompact(st.snapshot.systemCacheBytes));
+                                      FormatBytesCompact(st.snapshot.kernelPagedBytes),
+                kernelCol);
+    drawStatRow(L"System Cache", FormatBytesCompact(st.snapshot.systemCacheBytes), t.textColor);
 
     curY = l.drawerTopProcsY;
     ct.Draw(f.tiny, t.accent, L"TOP PROCESSES", {padX, curY, innerW / 2, hdrH}, DT_LEFT | DT_VCENTER);
     if (!st.procFeedbackText.empty()) {
         ct.Draw(f.tiny, t.okColor, st.procFeedbackText.c_str(),
+                {padX + innerW * 38 / 100, curY, innerW - innerW * 38 / 100, hdrH},
+                DT_RIGHT | DT_VCENTER | DT_END_ELLIPSIS);
+    } else if (st.config.thirdMetric == ThirdMetricMode::Net) {
+        const std::wstring netSplit =
+            L"D " + FormatNetRateCompact(st.snapshot.netDownBytesPerSec) +
+            L"  U " + FormatNetRateCompact(st.snapshot.netUpBytesPerSec);
+        ct.Draw(f.tiny, t.labelColor, netSplit.c_str(),
                 {padX + innerW * 38 / 100, curY, innerW - innerW * 38 / 100, hdrH},
                 DT_RIGHT | DT_VCENTER | DT_END_ELLIPSIS);
     }
@@ -884,21 +948,16 @@ void DrawExpandedTexts(const ClearTypeTarget& ct, const WidgetLayout& l, const R
 void DrawPillTexts(const ClearTypeTarget& ct, const WidgetLayout& l, const RenderState& st, const FontHandles& f) {
     const float sc = l.scale;
     const Theme& t = st.theme;
-    const std::wstring diskCompact = (t.diskLabel == L"DISK") ? L"DSK" : t.diskLabel;
-    const wchar_t* thirdLabel = (st.config.thirdMetric == ThirdMetricMode::Gpu)
-                                    ? L"GPU"
-                                    : ((st.config.thirdMetric == ThirdMetricMode::Net)
-                                           ? L"NET"
-                                           : ((t.layout == LayoutStyle::Compact) ? diskCompact.c_str() : t.diskLabel.c_str()));
+    const ThirdMetricView third = ComputeThirdMetricView(st.snapshot, st.config, t);
     const wchar_t* labels[3] = {
         t.ramLabel.c_str(),
         t.cpuLabel.c_str(),
-        thirdLabel
+        (t.layout == LayoutStyle::Compact) ? third.compactLabel.c_str() : third.label.c_str()
     };
     const int values[3] = {
         st.snapshot.ramPercent,
         st.snapshot.cpuPercent,
-        (st.config.thirdMetric == ThirdMetricMode::Gpu) ? st.snapshot.gpuPercent : st.snapshot.diskPercent
+        third.sparklinePct
     };
 
     const bool hasBottomViz = (t.metricStyle == MetricStyle::Sparkline) ||
@@ -908,9 +967,9 @@ void DrawPillTexts(const ClearTypeTarget& ct, const WidgetLayout& l, const Rende
         const RectI& mr = l.metricRects[i];
         std::wstring valStr;
         ColorArgb valCol{};
-        if (mIdx == 2 && st.config.thirdMetric == ThirdMetricMode::Net) {
-            valStr = FormatNetRateCompact(st.snapshot.netBytesPerSec);
-            valCol = (st.snapshot.netBytesPerSec >= 1024ULL * 1024) ? t.accent : t.textColor;
+        if (mIdx == 2) {
+            valStr = third.valueText;
+            valCol = third.valueColor;
         } else {
             wchar_t valBuf[16]{};
             std::swprintf(valBuf, 16, L"%d%%", values[mIdx]);
@@ -919,11 +978,15 @@ void DrawPillTexts(const ClearTypeTarget& ct, const WidgetLayout& l, const Rende
         }
 
         if (t.layout == LayoutStyle::Compact) {
-            const int lblW = mr.w * 46 / 100;
+            const int lblPct = (sc < 0.80f) ? 38 : 44;
+            const int pad = S(2.0f, sc);
+            const int lblW = (std::max)(10, (mr.w - pad * 2) * lblPct / 100);
+            const int valX = mr.x + pad + lblW;
+            const int valW = (std::max)(12, (mr.x + mr.w - pad) - valX);
             ct.Draw(f.tiny, t.labelColor, labels[mIdx],
-                    {mr.x + S(2.0f, sc), mr.y, lblW, mr.h}, DT_LEFT | DT_VCENTER);
+                    {mr.x + pad, mr.y, lblW, mr.h}, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
             ct.Draw(f.compactVal, valCol, valStr.c_str(),
-                    {mr.x + lblW - S(2.0f, sc), mr.y, mr.w - lblW, mr.h}, DT_RIGHT | DT_VCENTER);
+                    {valX, mr.y, valW, mr.h}, DT_RIGHT | DT_VCENTER);
         } else {
             const bool isSpark = (t.metricStyle == MetricStyle::Sparkline);
             const int lblH = (std::max)(9, S(11.0f, sc));
@@ -967,46 +1030,143 @@ ScaledFontSpec ComputeScaledFontSpec(float scale) {
     return spec;
 }
 
+ColorArgb ChooseCheckmarkColor(ColorArgb accent) {
+    auto lin = [](std::uint8_t ch) -> double {
+        const double s = static_cast<double>(ch) / 255.0;
+        return (s <= 0.03928) ? (s / 12.92) : std::pow((s + 0.055) / 1.055, 2.4);
+    };
+    const double lum = 0.2126 * lin(accent.r) + 0.7152 * lin(accent.g) + 0.0722 * lin(accent.b);
+    // WCAG equal-contrast crossover between pure white and black is L ~= 0.179.
+    return (lum >= 0.18) ? ColorArgb{255, 12, 16, 24} : ColorArgb{255, 248, 250, 255};
+}
+
+ThirdMetricView ComputeThirdMetricView(const SystemSnapshot& snap, const AppConfig& cfg, const Theme& theme) {
+    ThirdMetricView v{};
+    if (cfg.thirdMetric == ThirdMetricMode::Gpu) {
+        v.label = L"GPU";
+        v.compactLabel = L"GPU";
+        wchar_t buf[16]{};
+        std::swprintf(buf, 16, L"%d%%", snap.gpuPercent);
+        v.valueText = buf;
+        v.trayFragment = L"GPU " + v.valueText;
+        v.sparklinePct = snap.gpuPercent;
+        v.valueColor = ValueTextColor(snap.gpuPercent, theme, false);
+        v.vizColor = MetricLevelColor(snap.gpuPercent, theme, false);
+    } else if (cfg.thirdMetric == ThirdMetricMode::Net) {
+        v.label = L"NET";
+        v.compactLabel = L"NET";
+        v.valueText = FormatNetRateCompact(snap.netBytesPerSec);
+        v.trayFragment = L"Net " + v.valueText + L"/s";
+        v.sparklinePct = ComputeNetSparklinePercent(snap.netBytesPerSec);
+        v.valueColor = (snap.netBytesPerSec >= 1024ULL * 1024) ? theme.accent : theme.textColor;
+        v.vizColor = (snap.netBytesPerSec >= 1024ULL * 1024) ? theme.accent : theme.okColor;
+    } else {
+        v.label = theme.diskLabel;
+        v.compactLabel = (theme.diskLabel == L"DISK") ? L"DSK" : theme.diskLabel;
+        wchar_t buf[16]{};
+        std::swprintf(buf, 16, L"%d%%", snap.diskPercent);
+        v.valueText = buf;
+        v.trayFragment = L"Disk " + v.valueText;
+        v.sparklinePct = snap.diskPercent;
+        v.valueColor = ValueTextColor(snap.diskPercent, theme, false);
+        v.vizColor = MetricLevelColor(snap.diskPercent, theme, false);
+    }
+    return v;
+}
+
+std::uint64_t ComputeRenderFingerprint(const WidgetLayout& l, const RenderState& st) {
+    std::uint64_t h = 14695981039346656037ULL;
+    auto mix = [&](std::uint64_t v) {
+        h ^= v;
+        h *= 1099511628211ULL;
+    };
+    auto mixBytes = [&](const void* ptr, std::size_t n) {
+        const auto* p = static_cast<const unsigned char*>(ptr);
+        for (std::size_t i = 0; i < n; ++i) mix(p[i]);
+    };
+
+    mix(static_cast<std::uint64_t>(l.mode));
+    mix(static_cast<std::uint64_t>(l.openBelow ? 1 : 0));
+    mix(static_cast<std::uint64_t>(l.winW));
+    mix(static_cast<std::uint64_t>(l.winH));
+    mix(static_cast<std::uint64_t>(std::lround(l.scale * 1000.0f)));
+    mix(static_cast<std::uint64_t>(st.config.opacityPct));
+    mix(static_cast<std::uint64_t>(st.config.scalePct));
+    mix(static_cast<std::uint64_t>(st.config.thirdMetric));
+    mix(static_cast<std::uint64_t>(st.config.alwaysOnTop ? 1 : 0));
+    mix(static_cast<std::uint64_t>(st.config.autoCleanEnabled ? 1 : 0));
+    mix(static_cast<std::uint64_t>(st.config.autoCleanThresholdPct));
+    mix(static_cast<std::uint64_t>(st.config.trimWorkingSets ? 1 : 0));
+    mix(static_cast<std::uint64_t>(st.config.purgeStandbyList ? 1 : 0));
+    mix(static_cast<std::uint64_t>(st.config.flushModifiedList ? 1 : 0));
+    mix(static_cast<std::uint64_t>(st.isElevated ? 1 : 0));
+    mix(static_cast<std::uint64_t>(st.isCleaning ? 1 : 0));
+    mix(static_cast<std::uint64_t>(st.animFrame));
+    mix(static_cast<std::uint64_t>(st.hovered));
+    mixBytes(st.theme.id.data(), st.theme.id.size());
+    mixBytes(st.theme.name.data(), st.theme.name.size() * sizeof(wchar_t));
+    mix(static_cast<std::uint64_t>(st.theme.layout));
+    mix(static_cast<std::uint64_t>(st.theme.metricStyle));
+    mix(static_cast<std::uint64_t>(st.theme.cleanIcon));
+    mix(static_cast<std::uint64_t>(st.theme.bgTop.a) << 24 | (static_cast<std::uint64_t>(st.theme.bgTop.r) << 16) |
+        (static_cast<std::uint64_t>(st.theme.bgTop.g) << 8) | st.theme.bgTop.b);
+    mix(static_cast<std::uint64_t>(st.theme.accent.r) << 16 | (static_cast<std::uint64_t>(st.theme.accent.g) << 8) | st.theme.accent.b);
+
+    mix(static_cast<std::uint64_t>(st.snapshot.ramPercent));
+    mix(static_cast<std::uint64_t>(st.snapshot.cpuPercent));
+    mix(static_cast<std::uint64_t>(st.snapshot.diskPercent));
+    mix(static_cast<std::uint64_t>(st.snapshot.gpuPercent));
+    const std::wstring netCompact = FormatNetRateCompact(st.snapshot.netBytesPerSec);
+    mixBytes(netCompact.data(), netCompact.size() * sizeof(wchar_t));
+
+    if (st.theme.metricStyle == MetricStyle::Sparkline) {
+        mix(st.historyCount);
+        mixBytes(st.ramHistory.data(), st.historyCount);
+        mixBytes(st.cpuHistory.data(), st.historyCount);
+        mixBytes(st.diskHistory.data(), st.historyCount);
+    }
+
+    if (l.mode == PanelMode::Toast) {
+        mix(st.lastClean.freedInUseBytes);
+        mix(st.lastClean.freedCacheBytes);
+        mix(static_cast<std::uint64_t>(st.lastClean.beforeRamPct));
+        mix(static_cast<std::uint64_t>(st.lastClean.afterRamPct));
+        mix(static_cast<std::uint64_t>(st.lastClean.trimmedProcessCount));
+        mix(static_cast<std::uint64_t>(st.lastClean.ntModifiedFlushed ? 1 : 0));
+    } else if (l.mode == PanelMode::Expanded) {
+        mix(st.snapshot.usedPhysBytes >> 20);
+        mix(st.snapshot.totalPhysBytes >> 20);
+        mix(st.snapshot.commitTotalBytes >> 20);
+        mix(st.snapshot.commitLimitBytes >> 20);
+        mix(st.snapshot.kernelNonpagedBytes >> 20);
+        mix(st.snapshot.kernelPagedBytes >> 20);
+        mix(st.snapshot.systemCacheBytes >> 20);
+        if (st.config.thirdMetric == ThirdMetricMode::Net) {
+            const std::wstring d = FormatNetRateCompact(st.snapshot.netDownBytesPerSec);
+            const std::wstring u = FormatNetRateCompact(st.snapshot.netUpBytesPerSec);
+            mixBytes(d.data(), d.size() * sizeof(wchar_t));
+            mixBytes(u.data(), u.size() * sizeof(wchar_t));
+        }
+        mixBytes(st.procFeedbackText.data(), st.procFeedbackText.size() * sizeof(wchar_t));
+        for (const auto& p : st.snapshot.topProcesses) {
+            mixBytes(p.processKey.data(), p.processKey.size());
+            mix(p.workingSetBytes >> 20);
+            mix(static_cast<std::uint64_t>(p.instanceCount));
+            mix(static_cast<std::uint64_t>(IsProcessExcluded(p.processKey, st.config.excludeProcesses) ? 1 : 0));
+        }
+    }
+    return h;
+}
+
 std::uint32_t CompositeClearTypeMaskPixel(std::uint32_t dstPremul, std::uint32_t maskRgb,
                                           ColorArgb fg, float alphaScale) {
     if ((maskRgb & 0x00FFFFFFu) == 0u) return dstPremul;
-
-    const int mr = static_cast<int>((maskRgb >> 16) & 0xFFu);
-    const int mg = static_cast<int>((maskRgb >> 8) & 0xFFu);
-    const int mb = static_cast<int>(maskRgb & 0xFFu);
-    int cov = (mr * 77 + mg * 150 + mb * 29 + 128) >> 8;
-    if (cov <= 0) return dstPremul;
-
-    // Bright text on dark backgrounds loses perceived weight in sRGB; lift coverage mildly.
-    const int fgLuma = (static_cast<int>(fg.r) * 77 + static_cast<int>(fg.g) * 150 +
-                        static_cast<int>(fg.b) * 29 + 128) >> 8;
-    if (fgLuma >= 140) {
-        cov = static_cast<int>(BrightTextGammaLut()[static_cast<std::size_t>(std::clamp(cov, 0, 255))]);
-    }
-
     const float clampedScale = std::clamp(alphaScale, 0.0f, 1.0f);
     const int fgA = std::clamp(static_cast<int>(std::lround(static_cast<float>(fg.a) * clampedScale)), 0, 255);
-    const int sa = (cov * fgA + 127) / 255;
-    if (sa <= 0) return dstPremul;
-
-    const int sr = (static_cast<int>(fg.r) * sa + 127) / 255;
-    const int sg = (static_cast<int>(fg.g) * sa + 127) / 255;
-    const int sb = (static_cast<int>(fg.b) * sa + 127) / 255;
-
-    const int da = static_cast<int>((dstPremul >> 24) & 0xFFu);
-    const int dr = static_cast<int>((dstPremul >> 16) & 0xFFu);
-    const int dg = static_cast<int>((dstPremul >> 8) & 0xFFu);
-    const int db = static_cast<int>(dstPremul & 0xFFu);
-    const int invSa = 255 - sa;
-
-    const int oa = std::clamp(sa + (da * invSa + 127) / 255, 0, 255);
-    const int or_ = std::clamp(sr + (dr * invSa + 127) / 255, 0, oa);
-    const int og = std::clamp(sg + (dg * invSa + 127) / 255, 0, oa);
-    const int ob = std::clamp(sb + (db * invSa + 127) / 255, 0, oa);
-    return (static_cast<std::uint32_t>(oa) << 24) |
-           (static_cast<std::uint32_t>(or_) << 16) |
-           (static_cast<std::uint32_t>(og) << 8) |
-           static_cast<std::uint32_t>(ob);
+    if (fgA <= 0) return dstPremul;
+    const int fgLuma = (static_cast<int>(fg.r) * 77 + static_cast<int>(fg.g) * 150 +
+                        static_cast<int>(fg.b) * 29 + 128) >> 8;
+    return CompositeClearTypeMaskPixelFast(dstPremul, maskRgb, fg, fgA, fgLuma >= 140);
 }
 
 WidgetLayout ComputeWidgetLayout(float dpiScale, PanelMode mode, bool openBelow, const Theme& theme) {
@@ -1414,16 +1574,30 @@ bool WidgetRenderer::RenderToLayeredWindow(HWND hwnd, int winScreenX, int winScr
     return ok != FALSE;
 }
 
-HICON WidgetRenderer::CreateTrayIcon(int ramPercent, const Theme& theme) const {
+HICON WidgetRenderer::CreateTrayIcon(int ramPercent, const Theme& theme, UINT dpi) const {
     if (!gdiplusReady_) return nullptr;
 
-    const int sz = (std::max)(16, GetSystemMetrics(SM_CXSMICON));
+    int sz = GetSystemMetrics(SM_CXSMICON);
+    if (dpi >= 96 && dpi <= 480) {
+        using GetMetricsForDpiFn = int(WINAPI*)(int, UINT);
+        HMODULE user32 = GetModuleHandleW(L"user32.dll");
+        if (user32) {
+            auto fn = reinterpret_cast<GetMetricsForDpiFn>(
+                reinterpret_cast<void*>(GetProcAddress(user32, "GetSystemMetricsForDpi")));
+            if (fn) {
+                const int dpiSz = fn(SM_CXSMICON, dpi);
+                if (dpiSz >= 16 && dpiSz <= 128) sz = dpiSz;
+            }
+        }
+    }
+    sz = (std::max)(16, sz);
     Gdiplus::Bitmap bmp(sz, sz, PixelFormat32bppPARGB);
     Gdiplus::Graphics g(&bmp);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
 
-    const ColorArgb ringCol = (ramPercent >= 75) ? MetricLevelColor(ramPercent, theme, true) : theme.accent;
+    const int clamped = std::clamp(ramPercent, 0, 100);
+    const ColorArgb ringCol = (clamped >= 75) ? MetricLevelColor(clamped, theme, true) : theme.accent;
     Gdiplus::GraphicsPath bgPath;
     AddRoundedRectPath(bgPath, 1.0f, 1.0f, static_cast<float>(sz - 2), static_cast<float>(sz - 2),
                        static_cast<float>(sz) * 0.28f);
@@ -1434,14 +1608,14 @@ HICON WidgetRenderer::CreateTrayIcon(int ramPercent, const Theme& theme) const {
 
     const std::wstring fontName = ResolveFontName(theme.fontFamily);
     Gdiplus::FontFamily ff(fontName.c_str());
-    Gdiplus::Font f(&ff, static_cast<float>(sz) * 0.52f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+    const float fontRatio = (clamped >= 100) ? 0.39f : 0.52f;
+    Gdiplus::Font f(&ff, static_cast<float>(sz) * fontRatio, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
     Gdiplus::SolidBrush tb(ToGpColor(theme.textColor));
     Gdiplus::StringFormat sf;
     sf.SetAlignment(Gdiplus::StringAlignmentCenter);
     sf.SetLineAlignment(Gdiplus::StringAlignmentCenter);
 
     wchar_t txt[8]{};
-    const int clamped = std::clamp(ramPercent, 0, 99);
     std::swprintf(txt, 8, L"%d", clamped);
     g.DrawString(txt, -1, &f, Gdiplus::RectF(0.0f, 0.5f, static_cast<float>(sz), static_cast<float>(sz)),
                  &sf, &tb);

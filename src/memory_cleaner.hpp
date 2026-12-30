@@ -24,6 +24,7 @@ struct CleanReport {
     int trimmedProcessCount = 0;
     bool ntWorkingSetEmptied = false;
     bool ntStandbyPurged = false;
+    bool ntModifiedFlushed = false;
 
     std::uint64_t freedInUseBytes = 0;
     std::uint64_t freedCacheBytes = 0;

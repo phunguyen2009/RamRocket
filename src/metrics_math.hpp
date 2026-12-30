@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace ramrocket {
@@ -29,6 +30,64 @@ inline int ComputeGpuPercentFromSamples(const double* values, std::size_t count)
         }
     }
     return ClampPercent(sum);
+}
+
+struct GpuEngineSample {
+    const wchar_t* instanceName = nullptr;
+    double utilization = 0.0;
+};
+
+// Aggregates PDH "\GPU Engine(*)\Utilization Percentage" matching Windows Task Manager:
+// sums per-PID samples sharing the same physical engine (luid + phys + eng),
+// then takes the maximum across all engines and adapters (preventing iGPU+dGPU double-counting).
+inline int ComputeMultiEngineGpuPercent(const GpuEngineSample* samples, std::size_t count) {
+    if (!samples || count == 0) return 0;
+    struct EngineBucket {
+        std::uint64_t keyHash = 0;
+        double total = 0.0;
+    };
+    constexpr std::size_t kMaxBuckets = 64;
+    EngineBucket buckets[kMaxBuckets]{};
+    std::size_t bucketCount = 0;
+
+    for (std::size_t i = 0; i < count; ++i) {
+        const double val = samples[i].utilization;
+        if (!std::isfinite(val) || val <= 0.0) continue;
+
+        const wchar_t* name = samples[i].instanceName;
+        std::uint64_t keyHash = 14695981039346656037ULL;
+        if (name && name[0] != L'\0') {
+            // Strip leading "pid_<digits>_" so all PIDs on the same GPU engine share one bucket.
+            const wchar_t* p = name;
+            if (p[0] == L'p' && p[1] == L'i' && p[2] == L'd' && p[3] == L'_') {
+                p += 4;
+                while (*p >= L'0' && *p <= L'9') ++p;
+                if (*p == L'_') ++p;
+            }
+            while (*p != L'\0') {
+                wchar_t ch = *p++;
+                if (ch >= L'A' && ch <= L'Z') ch = static_cast<wchar_t>(ch - L'A' + L'a');
+                keyHash ^= static_cast<std::uint64_t>(static_cast<std::uint16_t>(ch));
+                keyHash *= 1099511628211ULL;
+            }
+        }
+        std::size_t idx = 0;
+        for (; idx < bucketCount; ++idx) {
+            if (buckets[idx].keyHash == keyHash) {
+                buckets[idx].total += val;
+                break;
+            }
+        }
+        if (idx == bucketCount && bucketCount < kMaxBuckets) {
+            buckets[bucketCount++] = {keyHash, val};
+        }
+    }
+
+    double maxEngine = 0.0;
+    for (std::size_t i = 0; i < bucketCount; ++i) {
+        if (buckets[i].total > maxEngine) maxEngine = buckets[i].total;
+    }
+    return ClampPercent(maxEngine);
 }
 
 inline std::wstring FormatNetRateCompact(std::uint64_t bytesPerSec) {
@@ -193,6 +252,175 @@ inline int ClampWindowYToWorkArea(
     return std::clamp(desiredY, workTop, maxY);
 }
 
+inline float ClampEffectiveScaleForWorkArea(
+    float dpiScale, int userScalePct, float logicalMaxHeight, int workAreaHeight, int marginPx = 16) {
+    const float desired = dpiScale * (static_cast<float>(std::clamp(userScalePct, 65, 200)) / 100.0f);
+    if (logicalMaxHeight <= 1.0f || workAreaHeight <= marginPx + 64) {
+        return desired;
+    }
+    const float maxAllowed = static_cast<float>(workAreaHeight - marginPx) / logicalMaxHeight;
+    return (std::max)(0.55f, (std::min)(desired, maxAllowed));
+}
+
+enum class PressureLevel {
+    Normal,
+    Warn,
+    Crit
+};
+
+inline PressureLevel ClassifyKernelNonpagedPressure(std::uint64_t nonpagedBytes, std::uint64_t totalPhysBytes) {
+    constexpr std::uint64_t k1GB = 1024ULL * 1024 * 1024;
+    constexpr std::uint64_t k2GB = 2ULL * k1GB;
+    if (nonpagedBytes >= k2GB || (totalPhysBytes > 0 && nonpagedBytes * 100ULL >= totalPhysBytes * 18ULL)) {
+        return PressureLevel::Crit;
+    }
+    if (nonpagedBytes >= k1GB || (totalPhysBytes > 0 && nonpagedBytes * 100ULL >= totalPhysBytes * 10ULL)) {
+        return PressureLevel::Warn;
+    }
+    return PressureLevel::Normal;
+}
+
+inline PressureLevel ClassifyCommitPressure(std::uint64_t commitTotal, std::uint64_t commitLimit) {
+    if (commitLimit == 0) return PressureLevel::Normal;
+    const double pct = (static_cast<double>(commitTotal) * 100.0) / static_cast<double>(commitLimit);
+    if (pct >= 95.0) return PressureLevel::Crit;
+    if (pct >= 88.0) return PressureLevel::Warn;
+    return PressureLevel::Normal;
+}
+
+// Pure hysteresis + low-yield exponential backoff policy for Auto-clean.
+// Prevents periodic 60s thrashing on busy systems and suppresses triggers during fullscreen apps.
+struct AutoCleanPolicy {
+    static constexpr std::int64_t kBaseCooldownSec = 60;
+    static constexpr std::int64_t kMaxCooldownSec = 1800;
+    static constexpr int kHysteresisPct = 5;
+    static constexpr std::uint64_t kLowYieldBytes = 128ULL * 1024 * 1024;
+
+    bool hasTriggered = false;
+    bool awaitingRecovery = false;
+    std::int64_t lastTriggerSec = 0;
+    std::int64_t cooldownSec = kBaseCooldownSec;
+
+    void Reset() {
+        hasTriggered = false;
+        awaitingRecovery = false;
+        lastTriggerSec = 0;
+        cooldownSec = kBaseCooldownSec;
+    }
+
+    bool ShouldTrigger(bool enabled, bool busyCleaning, bool fullscreenActive,
+                       int ramPct, int thresholdPct, std::int64_t nowSec) {
+        if (!enabled || busyCleaning) return false;
+        const int rearmPct = (std::max)(35, thresholdPct - kHysteresisPct);
+        if (ramPct <= rearmPct) {
+            awaitingRecovery = false;
+            cooldownSec = kBaseCooldownSec;
+            return false;
+        }
+        if (fullscreenActive) {
+            return false;
+        }
+        if (ramPct < thresholdPct) {
+            return false;
+        }
+        if (hasTriggered && (nowSec - lastTriggerSec) < cooldownSec) {
+            return false;
+        }
+        // When still elevated without ever dipping below hysteresis, require the active backoff window.
+        hasTriggered = true;
+        awaitingRecovery = true;
+        lastTriggerSec = nowSec;
+        return true;
+    }
+
+    void RecordCleanResult(int beforeRamPct, int afterRamPct, std::uint64_t freedInUseBytes) {
+        const int dropPct = beforeRamPct - afterRamPct;
+        if (dropPct < 2 && freedInUseBytes < kLowYieldBytes) {
+            if (cooldownSec < 180) cooldownSec = 180;
+            else if (cooldownSec < 600) cooldownSec = 600;
+            else cooldownSec = kMaxCooldownSec;
+        } else {
+            cooldownSec = kBaseCooldownSec;
+        }
+    }
+};
+
+struct HotkeySpec {
+    unsigned int modifiers = 0; // MOD_CONTROL (0x2) | MOD_ALT (0x1) | MOD_SHIFT (0x4) | MOD_WIN (0x8)
+    unsigned int vk = 0;
+    std::string canonical;
+    bool valid = false;
+};
+
+inline HotkeySpec ParseHotkeySpec(const std::string& raw) {
+    HotkeySpec out{};
+    unsigned int mods = 0;
+    unsigned int vk = 0;
+    std::string keyLabel;
+
+    std::size_t pos = 0;
+    while (pos <= raw.size()) {
+        const std::size_t plus = raw.find('+', pos);
+        std::string tok = (plus == std::string::npos) ? raw.substr(pos) : raw.substr(pos, plus - pos);
+        pos = (plus == std::string::npos) ? (raw.size() + 1) : (plus + 1);
+
+        std::size_t s = tok.find_first_not_of(" \t\r\n");
+        if (s == std::string::npos) continue;
+        std::size_t e = tok.find_last_not_of(" \t\r\n");
+        tok = tok.substr(s, e - s + 1);
+        std::string lo = tok;
+        for (char& c : lo) {
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        }
+
+        if (lo == "ctrl" || lo == "control") {
+            mods |= 0x0002u; // MOD_CONTROL
+        } else if (lo == "alt") {
+            mods |= 0x0001u; // MOD_ALT
+        } else if (lo == "shift") {
+            mods |= 0x0004u; // MOD_SHIFT
+        } else if (lo == "win" || lo == "super") {
+            mods |= 0x0008u; // MOD_WIN
+        } else if (vk == 0) {
+            if (lo.size() == 1 && lo[0] >= 'a' && lo[0] <= 'z') {
+                vk = static_cast<unsigned int>('A' + (lo[0] - 'a'));
+                keyLabel = std::string(1, static_cast<char>(vk));
+            } else if (lo.size() == 1 && lo[0] >= '0' && lo[0] <= '9') {
+                vk = static_cast<unsigned int>(lo[0]);
+                keyLabel = std::string(1, lo[0]);
+            } else if (lo.size() >= 2 && lo[0] == 'f') {
+                int fnum = 0;
+                bool digitsOk = true;
+                for (std::size_t k = 1; k < lo.size(); ++k) {
+                    if (lo[k] < '0' || lo[k] > '9') { digitsOk = false; break; }
+                    fnum = fnum * 10 + (lo[k] - '0');
+                }
+                if (digitsOk && fnum >= 1 && fnum <= 12) {
+                    vk = static_cast<unsigned int>(0x70 + (fnum - 1)); // VK_F1..VK_F12
+                    keyLabel = "F" + std::to_string(fnum);
+                } else {
+                    return {};
+                }
+            } else {
+                return {};
+            }
+        } else {
+            return {};
+        }
+    }
+
+    if (mods == 0 || vk == 0) return {};
+    out.modifiers = mods;
+    out.vk = vk;
+    if (mods & 0x0002u) out.canonical += "Ctrl+";
+    if (mods & 0x0004u) out.canonical += "Shift+";
+    if (mods & 0x0001u) out.canonical += "Alt+";
+    if (mods & 0x0008u) out.canonical += "Win+";
+    out.canonical += keyLabel;
+    out.valid = true;
+    return out;
+}
+
 struct WheelStepResult {
     int steps = 0;
     int newAccum = 0;
@@ -216,6 +444,7 @@ struct Semver {
     int minor = 0;
     int patch = 0;
     bool valid = false;
+    std::string prerelease;
 };
 
 inline Semver ParseSemver(const std::string& tag) {
@@ -243,7 +472,16 @@ inline Semver ParseSemver(const std::string& tag) {
         ++i;
         if (!readNum(out.patch)) return {};
     }
-    if (i < tag.size() && tag[i] != '-' && tag[i] != '+' && tag[i] != ' ' && tag[i] != '\t') {
+    if (i < tag.size() && tag[i] == '-') {
+        ++i;
+        const std::size_t preStart = i;
+        while (i < tag.size() && tag[i] != '+' && tag[i] != ' ' && tag[i] != '\t') {
+            ++i;
+        }
+        if (i == preStart) return {};
+        out.prerelease = tag.substr(preStart, i - preStart);
+    }
+    if (i < tag.size() && tag[i] != '+' && tag[i] != ' ' && tag[i] != '\t') {
         return {};
     }
     out.valid = true;
@@ -254,7 +492,13 @@ inline int CompareSemver(const Semver& a, const Semver& b) {
     if (a.major != b.major) return (a.major > b.major) ? 1 : -1;
     if (a.minor != b.minor) return (a.minor > b.minor) ? 1 : -1;
     if (a.patch != b.patch) return (a.patch > b.patch) ? 1 : -1;
-    return 0;
+    const bool aPre = !a.prerelease.empty();
+    const bool bPre = !b.prerelease.empty();
+    if (!aPre && !bPre) return 0;
+    if (!aPre && bPre) return 1;  // stable > prerelease
+    if (aPre && !bPre) return -1; // prerelease < stable
+    if (a.prerelease == b.prerelease) return 0;
+    return (a.prerelease > b.prerelease) ? 1 : -1;
 }
 
 inline bool IsTrustedGitHubReleaseUrl(const std::string& url) {

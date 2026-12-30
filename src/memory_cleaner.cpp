@@ -25,27 +25,80 @@ constexpr ULONG kMemoryEmptyWorkingSets = 2;
 constexpr ULONG kMemoryFlushModifiedList = 3;
 constexpr ULONG kMemoryPurgeStandbyList = 4;
 
-bool EnableTokenPrivilege(const wchar_t* privilegeName) {
-    HANDLE rawToken = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &rawToken)) {
-        return false;
-    }
-    ScopedHandle token{rawToken};
+// RAII guard enabling a token privilege only for the duration of an operation (least privilege).
+class ScopedPrivilege {
+public:
+    explicit ScopedPrivilege(const wchar_t* privilegeName, bool active = true) {
+        if (!active || !privilegeName) return;
+        HANDLE rawToken = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &rawToken)) {
+            return;
+        }
+        token_.h = rawToken;
+        if (!LookupPrivilegeValueW(nullptr, privilegeName, &luid_)) {
+            return;
+        }
+        TOKEN_PRIVILEGES tp{};
+        tp.PrivilegeCount = 1;
+        tp.Privileges[0].Luid = luid_;
+        tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
 
-    LUID luid{};
-    if (!LookupPrivilegeValueW(nullptr, privilegeName, &luid)) {
-        return false;
+        TOKEN_PRIVILEGES prev{};
+        DWORD prevLen = sizeof(prev);
+        if (AdjustTokenPrivileges(token_.h, FALSE, &tp, sizeof(tp), &prev, &prevLen) &&
+            GetLastError() == ERROR_SUCCESS) {
+            enabled_ = true;
+            wasAlreadyEnabled_ = (prev.PrivilegeCount > 0 &&
+                                  (prev.Privileges[0].Attributes & SE_PRIVILEGE_ENABLED) != 0);
+        }
     }
 
-    TOKEN_PRIVILEGES tp{};
-    tp.PrivilegeCount = 1;
-    tp.Privileges[0].Luid = luid;
-    tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-
-    if (!AdjustTokenPrivileges(token.h, FALSE, &tp, sizeof(tp), nullptr, nullptr)) {
-        return false;
+    ~ScopedPrivilege() {
+        if (enabled_ && !wasAlreadyEnabled_ && token_.h) {
+            TOKEN_PRIVILEGES tp{};
+            tp.PrivilegeCount = 1;
+            tp.Privileges[0].Luid = luid_;
+            tp.Privileges[0].Attributes = 0;
+            AdjustTokenPrivileges(token_.h, FALSE, &tp, sizeof(tp), nullptr, nullptr);
+        }
     }
-    return GetLastError() == ERROR_SUCCESS;
+
+    ScopedPrivilege(const ScopedPrivilege&) = delete;
+    ScopedPrivilege& operator=(const ScopedPrivilege&) = delete;
+
+private:
+    ScopedHandle token_;
+    LUID luid_{};
+    bool enabled_ = false;
+    bool wasAlreadyEnabled_ = false;
+};
+
+bool IsSameWindowsSession(DWORD pid, DWORD selfSession) {
+    DWORD pidSession = 0;
+    return ProcessIdToSessionId(pid, &pidSession) != FALSE && pidSession == selfSession;
+}
+
+template <typename Fn>
+void ForEachUserProcess(bool requireSameSession, Fn&& fn) {
+    ScopedHandle snap{CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
+    if (!snap.h || snap.h == INVALID_HANDLE_VALUE) return;
+
+    const DWORD selfPid = GetCurrentProcessId();
+    DWORD selfSession = 0;
+    const bool haveSelfSession = (ProcessIdToSessionId(selfPid, &selfSession) != FALSE);
+
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof(pe);
+    if (!Process32FirstW(snap.h, &pe)) return;
+    do {
+        if (pe.th32ProcessID == 0 || pe.th32ProcessID == 4 || pe.th32ProcessID == selfPid) {
+            continue;
+        }
+        if (requireSameSession && haveSelfSession && !IsSameWindowsSession(pe.th32ProcessID, selfSession)) {
+            continue;
+        }
+        fn(pe);
+    } while (Process32NextW(snap.h, &pe));
 }
 
 bool RunNtMemoryListCommand(ULONG command) {
@@ -88,50 +141,27 @@ QuickMemState ReadQuickMemState() {
     return st;
 }
 
-std::string WideExeToProcessKey(const wchar_t* exeFile) {
-    if (!exeFile || exeFile[0] == L'\0') return {};
-    const int needed = WideCharToMultiByte(CP_UTF8, 0, exeFile, -1, nullptr, 0, nullptr, nullptr);
-    if (needed <= 1) return {};
-    std::string utf8(static_cast<std::size_t>(needed - 1), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, exeFile, -1, utf8.data(), needed, nullptr, nullptr);
-    return NormalizeProcessNameKey(utf8);
-}
-
 int TrimAccessibleWorkingSets(const CleanOptions& options) {
-    ScopedHandle snap{CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
-    if (!snap.h || snap.h == INVALID_HANDLE_VALUE) {
-        return 0;
-    }
-
-    const DWORD selfPid = GetCurrentProcessId();
     int trimmed = 0;
-    PROCESSENTRY32W pe{};
-    pe.dwSize = sizeof(pe);
+    ForEachUserProcess(false, [&](const PROCESSENTRY32W& pe) {
+        if (options.skipForegroundApp && options.foregroundPid != 0 &&
+            pe.th32ProcessID == options.foregroundPid) {
+            return;
+        }
+        if (!options.excludeProcessKeys.empty()) {
+            const std::string key = WideExeToProcessKey(pe.szExeFile);
+            if (IsProcessExcluded(key, options.excludeProcessKeys)) {
+                return;
+            }
+        }
+        ScopedHandle proc{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA,
+                                      FALSE, pe.th32ProcessID)};
+        if (!proc.h) return;
 
-    if (Process32FirstW(snap.h, &pe)) {
-        do {
-            if (pe.th32ProcessID == 0 || pe.th32ProcessID == 4 || pe.th32ProcessID == selfPid) {
-                continue;
-            }
-            if (options.skipForegroundApp && options.foregroundPid != 0 &&
-                pe.th32ProcessID == options.foregroundPid) {
-                continue;
-            }
-            if (!options.excludeProcessKeys.empty()) {
-                const std::string key = WideExeToProcessKey(pe.szExeFile);
-                if (IsProcessExcluded(key, options.excludeProcessKeys)) {
-                    continue;
-                }
-            }
-            ScopedHandle proc{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA,
-                                          FALSE, pe.th32ProcessID)};
-            if (!proc.h) continue;
-
-            if (EmptyWorkingSet(proc.h) != FALSE) {
-                ++trimmed;
-            }
-        } while (Process32NextW(snap.h, &pe));
-    }
+        if (EmptyWorkingSet(proc.h) != FALSE) {
+            ++trimmed;
+        }
+    });
     return trimmed;
 }
 
@@ -153,8 +183,11 @@ bool IsProtectedSystemProcess(const std::string& procKey) {
     if (k.empty()) return true;
     static const char* const kProtected[] = {
         "system", "idle", "system idle process", "registry", "memory compression",
-        "smss", "csrss", "wininit", "winlogon", "services", "lsass", "lsm",
-        "dwm", "svchost", "fontdrvhost", "sihost", "ramrocket"
+        "secure system", "smss", "csrss", "wininit", "winlogon", "services",
+        "lsass", "lsaiso", "lsm", "dwm", "svchost", "fontdrvhost", "sihost",
+        "explorer", "audiodg", "conhost", "ctfmon", "dashost",
+        "runtimebroker", "shellexperiencehost", "startmenuexperiencehost",
+        "textinputhost", "ramrocket"
     };
     for (const char* p : kProtected) {
         if (k == p) return true;
@@ -194,30 +227,35 @@ CleanReport ExecuteMemoryClean(const CleanOptions& options) {
 
     const QuickMemState before = ReadQuickMemState();
     report.beforeRamPct = before.ramPct;
+    report.afterRamPct = before.ramPct;
 
-    if (report.isElevated) {
-        EnableTokenPrivilege(SE_PROF_SINGLE_PROCESS_NAME);
+    const bool anyAction = options.trimWorkingSets ||
+                           (report.isElevated && (options.flushModifiedList || options.purgeStandbyList));
+    if (!anyAction) {
+        return report;
     }
 
-    if (options.trimWorkingSets) {
-        const bool perPidRequired = ShouldUsePerPidTrim(options);
-        if (report.isElevated && !perPidRequired) {
-            report.ntWorkingSetEmptied = RunNtMemoryListCommand(kMemoryEmptyWorkingSets);
-        }
-        if (!report.ntWorkingSetEmptied) {
-            if (report.isElevated) {
-                EnableTokenPrivilege(SE_DEBUG_NAME);
+    {
+        ScopedPrivilege profPriv(SE_PROF_SINGLE_PROCESS_NAME, report.isElevated);
+
+        if (options.trimWorkingSets) {
+            const bool perPidRequired = ShouldUsePerPidTrim(options);
+            if (report.isElevated && !perPidRequired) {
+                report.ntWorkingSetEmptied = RunNtMemoryListCommand(kMemoryEmptyWorkingSets);
             }
-            report.trimmedProcessCount = TrimAccessibleWorkingSets(options);
+            if (!report.ntWorkingSetEmptied) {
+                ScopedPrivilege debugPriv(SE_DEBUG_NAME, report.isElevated);
+                report.trimmedProcessCount = TrimAccessibleWorkingSets(options);
+            }
         }
-    }
 
-    if (report.isElevated && options.flushModifiedList) {
-        RunNtMemoryListCommand(kMemoryFlushModifiedList);
-    }
+        if (report.isElevated && options.flushModifiedList) {
+            report.ntModifiedFlushed = RunNtMemoryListCommand(kMemoryFlushModifiedList);
+        }
 
-    if (report.isElevated && options.purgeStandbyList) {
-        report.ntStandbyPurged = RunNtMemoryListCommand(kMemoryPurgeStandbyList);
+        if (report.isElevated && options.purgeStandbyList) {
+            report.ntStandbyPurged = RunNtMemoryListCommand(kMemoryPurgeStandbyList);
+        }
     }
 
     // Brief settle window so reported delta reflects actual sustained memory release.
@@ -240,31 +278,19 @@ CleanReport ExecuteProcessGroupTrim(const std::string& procKey) {
     const QuickMemState before = ReadQuickMemState();
     report.beforeRamPct = before.ramPct;
 
-    if (report.isElevated) {
-        EnableTokenPrivilege(SE_DEBUG_NAME);
-    }
-
-    ScopedHandle snap{CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
-    if (snap.h && snap.h != INVALID_HANDLE_VALUE) {
-        const DWORD selfPid = GetCurrentProcessId();
-        PROCESSENTRY32W pe{};
-        pe.dwSize = sizeof(pe);
-        if (Process32FirstW(snap.h, &pe)) {
-            do {
-                if (pe.th32ProcessID == 0 || pe.th32ProcessID == 4 || pe.th32ProcessID == selfPid) {
-                    continue;
-                }
-                if (WideExeToProcessKey(pe.szExeFile) != target) {
-                    continue;
-                }
-                ScopedHandle proc{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA,
-                                              FALSE, pe.th32ProcessID)};
-                if (!proc.h) continue;
-                if (EmptyWorkingSet(proc.h) != FALSE) {
-                    ++report.trimmedProcessCount;
-                }
-            } while (Process32NextW(snap.h, &pe));
-        }
+    {
+        ScopedPrivilege debugPriv(SE_DEBUG_NAME, report.isElevated);
+        ForEachUserProcess(true, [&](const PROCESSENTRY32W& pe) {
+            if (WideExeToProcessKey(pe.szExeFile) != target) {
+                return;
+            }
+            ScopedHandle proc{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA,
+                                          FALSE, pe.th32ProcessID)};
+            if (!proc.h) return;
+            if (EmptyWorkingSet(proc.h) != FALSE) {
+                ++report.trimmedProcessCount;
+            }
+        });
     }
 
     Sleep(120);
@@ -281,48 +307,32 @@ int TerminateProcessGroup(const std::string& procKey) {
         return 0;
     }
 
-    if (IsProcessElevated()) {
-        EnableTokenPrivilege(SE_DEBUG_NAME);
-    }
-
-    ScopedHandle snap{CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
-    if (!snap.h || snap.h == INVALID_HANDLE_VALUE) {
-        return 0;
-    }
-
-    const DWORD selfPid = GetCurrentProcessId();
     int terminated = 0;
-    PROCESSENTRY32W pe{};
-    pe.dwSize = sizeof(pe);
-    if (Process32FirstW(snap.h, &pe)) {
-        do {
-            if (pe.th32ProcessID == 0 || pe.th32ProcessID == 4 || pe.th32ProcessID == selfPid) {
-                continue;
-            }
-            if (WideExeToProcessKey(pe.szExeFile) != target) {
-                continue;
-            }
-            ScopedHandle proc{OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
-                                          FALSE, pe.th32ProcessID)};
-            if (!proc.h) continue;
+    ScopedPrivilege debugPriv(SE_DEBUG_NAME, IsProcessElevated());
+    ForEachUserProcess(true, [&](const PROCESSENTRY32W& pe) {
+        if (WideExeToProcessKey(pe.szExeFile) != target) {
+            return;
+        }
+        ScopedHandle proc{OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+                                      FALSE, pe.th32ProcessID)};
+        if (!proc.h) return;
 
-            // Verify live image basename matches target to prevent PID reuse races.
-            wchar_t pathBuf[1024]{};
-            DWORD pathLen = static_cast<DWORD>(ARRAYSIZE(pathBuf));
-            if (!QueryFullProcessImageNameW(proc.h, 0, pathBuf, &pathLen) || pathLen == 0) {
-                continue;
-            }
-            const wchar_t* slash = std::wcsrchr(pathBuf, L'\\');
-            const wchar_t* baseName = slash ? (slash + 1) : pathBuf;
-            if (WideExeToProcessKey(baseName) != target) {
-                continue;
-            }
+        // Verify live image basename matches target to prevent PID reuse races.
+        wchar_t pathBuf[1024]{};
+        DWORD pathLen = static_cast<DWORD>(ARRAYSIZE(pathBuf));
+        if (!QueryFullProcessImageNameW(proc.h, 0, pathBuf, &pathLen) || pathLen == 0) {
+            return;
+        }
+        const wchar_t* slash = std::wcsrchr(pathBuf, L'\\');
+        const wchar_t* baseName = slash ? (slash + 1) : pathBuf;
+        if (WideExeToProcessKey(baseName) != target) {
+            return;
+        }
 
-            if (TerminateProcess(proc.h, 1) != FALSE) {
-                ++terminated;
-            }
-        } while (Process32NextW(snap.h, &pe));
-    }
+        if (TerminateProcess(proc.h, 1) != FALSE) {
+            ++terminated;
+        }
+    });
     return terminated;
 }
 

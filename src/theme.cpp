@@ -12,25 +12,6 @@ namespace ramrocket {
 
 namespace {
 
-std::wstring Utf8ToWide(const std::string& s) {
-    if (s.empty()) return {};
-    const int needed = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    if (needed <= 0) return {};
-    std::wstring out(static_cast<std::size_t>(needed), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), needed);
-    return out;
-}
-
-std::string WideToUtf8(const std::wstring& w) {
-    if (w.empty()) return {};
-    const int needed = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()),
-                                           nullptr, 0, nullptr, nullptr);
-    if (needed <= 0) return {};
-    std::string out(static_cast<std::size_t>(needed), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), out.data(), needed, nullptr, nullptr);
-    return out;
-}
-
 int HexNibble(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
@@ -80,13 +61,17 @@ bool ParseHexColor(const std::string& hex, ColorArgb& out) {
     return false;
 }
 
-bool IsLightTheme(const Theme& t) {
+bool IsLightColor(ColorArgb c) {
     auto lin = [](std::uint8_t ch) -> double {
         const double s = static_cast<double>(ch) / 255.0;
         return (s <= 0.03928) ? (s / 12.92) : std::pow((s + 0.055) / 1.055, 2.4);
     };
-    const double lum = 0.2126 * lin(t.bgTop.r) + 0.7152 * lin(t.bgTop.g) + 0.0722 * lin(t.bgTop.b);
+    const double lum = 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
     return lum >= 0.50;
+}
+
+bool IsLightTheme(const Theme& t) {
+    return IsLightColor(t.bgTop);
 }
 
 Theme MakeDefaultTheme() {

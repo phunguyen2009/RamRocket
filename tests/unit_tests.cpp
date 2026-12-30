@@ -12,7 +12,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
+#include <set>
 #include <string>
 #include <unordered_map>
 
@@ -104,19 +106,76 @@ void TestMetricsMath() {
     CHECK(ComputePerAdapterNetDelta(netPrev, tick4, 1) == 0);
     CHECK(netPrev.size() == 1);
 
-    // Semver parsing & comparison for manual update check
+    // Semver parsing & comparison (including prerelease precedence)
     const Semver v141 = ParseSemver("v1.4.1");
     const Semver v150 = ParseSemver("1.5.0");
     const Semver v1100 = ParseSemver("v1.10.0");
     const Semver v199 = ParseSemver("v1.9.9");
+    const Semver v160rc1 = ParseSemver("v1.6.0-rc.1");
+    const Semver v160 = ParseSemver("v1.6.0");
     CHECK(v141.valid && v141.major == 1 && v141.minor == 4 && v141.patch == 1);
     CHECK(v150.valid && CompareSemver(v150, v141) == 1);
     CHECK(CompareSemver(v141, v150) == -1);
     CHECK(CompareSemver(v150, ParseSemver("v1.5.0")) == 0);
     CHECK(CompareSemver(v1100, v199) == 1);
+    CHECK(v160rc1.valid && v160rc1.prerelease == "rc.1");
+    CHECK(CompareSemver(v160rc1, v160) == -1);
+    CHECK(CompareSemver(v160, v160rc1) == 1);
+    CHECK(CompareSemver(v160rc1, v150) == 1);
+    CHECK(!ParseSemver("v1.6.0-").valid);
     CHECK(!ParseSemver("not-a-version").valid);
 
-    // Trusted GitHub Release URL allowlist & release JSON parsing
+    // Multi-engine per-adapter GPU utilization aggregation (Task Manager parity)
+    const GpuEngineSample gpuMulti[] = {
+        {L"pid_100_luid_0x00000000_0x0000AAAA_phys_0_eng_0_engtype_3D", 30.0},
+        {L"pid_200_luid_0x00000000_0x0000AAAA_phys_0_eng_0_engtype_3D", 25.0},
+        {L"pid_300_luid_0x00000000_0x0000AAAA_phys_0_eng_2_engtype_VideoDecode", 40.0},
+        {L"pid_400_luid_0x00000000_0x0000BBBB_phys_0_eng_0_engtype_3D", 45.0},
+        {L"pid_500_luid_0x00000000_0x0000BBBB_phys_0_eng_0_engtype_3D", std::numeric_limits<double>::quiet_NaN()}
+    };
+    // Adapter A eng_0 = 55%, Adapter A VideoDecode = 40%, Adapter B eng_0 = 45% => max = 55% (not 140%)
+    CHECK(ComputeMultiEngineGpuPercent(gpuMulti, 5) == 55);
+    const GpuEngineSample gpuVideoOnly[] = {
+        {L"pid_999_luid_0x00000000_0x0000AAAA_phys_0_eng_3_engtype_VideoEncode", 72.4}
+    };
+    CHECK(ComputeMultiEngineGpuPercent(gpuVideoOnly, 1) == 72);
+
+    // Passive memory pressure classification (Kernel Nonpaged Pool & Commit Limit)
+    constexpr std::uint64_t kGB = 1024ULL * 1024 * 1024;
+    CHECK(ClassifyKernelNonpagedPressure(400ULL * 1024 * 1024, 16ULL * kGB) == PressureLevel::Normal);
+    CHECK(ClassifyKernelNonpagedPressure(1200ULL * 1024 * 1024, 16ULL * kGB) == PressureLevel::Warn);
+    CHECK(ClassifyKernelNonpagedPressure(2500ULL * 1024 * 1024, 32ULL * kGB) == PressureLevel::Crit);
+    CHECK(ClassifyCommitPressure(10ULL * kGB, 20ULL * kGB) == PressureLevel::Normal);
+    CHECK(ClassifyCommitPressure(18ULL * kGB, 20ULL * kGB) == PressureLevel::Warn);
+    CHECK(ClassifyCommitPressure(19500ULL * 1024 * 1024, 20ULL * kGB) == PressureLevel::Crit);
+
+    // Adaptive Auto-clean policy: fullscreen suppression, hysteresis, and low-yield backoff
+    AutoCleanPolicy acp;
+    // Fullscreen suppresses even at 95% RAM
+    CHECK(!acp.ShouldTrigger(true, false, true, 95, 85, 100));
+    // Triggers on desktop at 88%
+    CHECK(acp.ShouldTrigger(true, false, false, 88, 85, 100));
+    // Low-yield clean (< 2% drop and < 128 MB) backs off cooldown from 60s -> 180s
+    acp.RecordCleanResult(88, 87, 40ULL * 1024 * 1024);
+    CHECK(acp.cooldownSec == 180);
+    CHECK(!acp.ShouldTrigger(true, false, false, 88, 85, 165)); // blocked at +65s
+    CHECK(acp.ShouldTrigger(true, false, false, 88, 85, 280));  // allowed at +180s
+    acp.RecordCleanResult(88, 88, 10ULL * 1024 * 1024);
+    CHECK(acp.cooldownSec == 600);
+    // Dropping <= threshold - 5% resets backoff to 60s
+    CHECK(!acp.ShouldTrigger(true, false, false, 80, 85, 300));
+    CHECK(acp.cooldownSec == 60);
+    CHECK(acp.ShouldTrigger(true, false, false, 86, 85, 345));  // +65s after 280s now allowed
+
+    // Hotkey spec parser
+    const HotkeySpec hkDef = ParseHotkeySpec("Ctrl+Alt+R");
+    CHECK(hkDef.valid && hkDef.vk == 'R' && hkDef.canonical == "Ctrl+Alt+R");
+    const HotkeySpec hkAlt = ParseHotkeySpec(" ctrl + shift + alt + f9 ");
+    CHECK(hkAlt.valid && hkAlt.vk == VK_F9 && hkAlt.canonical == "Ctrl+Shift+Alt+F9");
+    CHECK(!ParseHotkeySpec("R").valid);
+    CHECK(!ParseHotkeySpec("Ctrl+UnknownKey").valid);
+
+    // Trusted GitHub Release URL allowlist & depth-aware release JSON parsing
     CHECK(IsTrustedGitHubReleaseUrl("https://github.com/phunguyen2009/RamRocket/releases/tag/v1.5.0"));
     CHECK(!IsTrustedGitHubReleaseUrl("http://github.com/phunguyen2009/RamRocket/releases/tag/v1.5.0"));
     CHECK(!IsTrustedGitHubReleaseUrl("https://evil.example/RamRocket/releases/tag/v1.5.0"));
@@ -137,14 +196,15 @@ void TestMetricsMath() {
         v150);
     CHECK(!upHostile.ok);
 
-    // Must ignore author.html_url appearing before the release html_url
-    const std::string authorFirstJson =
-        "{\"author\":{\"html_url\":\"https://github.com/phunguyen2009\"},"
+    // Must ignore nested author.html_url and decoy tag_name inside body markdown
+    const std::string nestedDecoyJson =
+        "{\"author\":{\"html_url\":\"https://github.com/phunguyen2009\",\"tag_name\":\"v9.9.9\"},"
+        "\"body\":\"Notes mention \\\"tag_name\\\": \\\"v8.8.8\\\" in prose\","
         "\"tag_name\":\"v1.6.0\","
-        "\"html_url\":\"https://github.com/phunguyen2009/RamRocket/releases/tag/v1.6.0\"}";
-    const UpdateCheckResult upAuthorFirst = ParseGitHubReleaseJson(authorFirstJson, v150);
-    CHECK(upAuthorFirst.ok && upAuthorFirst.hasUpdate &&
-          upAuthorFirst.releaseUrl == "https://github.com/phunguyen2009/RamRocket/releases/tag/v1.6.0");
+        "\"html_url\":\"https:\\u002F\\u002Fgithub.com/phunguyen2009/RamRocket/releases/tag/v1.6.0\"}";
+    const UpdateCheckResult upNested = ParseGitHubReleaseJson(nestedDecoyJson, v150);
+    CHECK(upNested.ok && upNested.hasUpdate && upNested.latestTag == "v1.6.0" &&
+          upNested.releaseUrl == "https://github.com/phunguyen2009/RamRocket/releases/tag/v1.6.0");
 
     // Fix #4: pre-cancelled UpdateCancelState aborts CheckLatestGitHubRelease immediately
     UpdateCancelState cancelState;
@@ -184,6 +244,12 @@ void TestClampingAndMidScreenDrawer() {
     const int winYBelow = ClampWindowYToWorkArea(midHigh.y, layBelow.pillOffsetY, layBelow.winH, 0, 1020);
     CHECK(winYBelow >= 0);
     CHECK(winYBelow + layBelow.winH <= 1020);
+
+    // 1080p @ 150% DPI + 200% user scale: effective scale cap keeps expanded drawer on-screen
+    const float cappedScale = ClampEffectiveScaleForWorkArea(1.5f, 200, 420.0f, 1040, 16);
+    const WidgetLayout layCapped = ComputeWidgetLayout(cappedScale, PanelMode::Expanded, false, t);
+    CHECK(layCapped.winH <= 1040);
+    CHECK(cappedScale < 3.0f && cappedScale >= 2.0f);
 }
 
 void TestConfigParser() {
@@ -301,10 +367,58 @@ void TestConfigParser() {
     CHECK(IsProtectedSystemProcess("services"));
     CHECK(IsProtectedSystemProcess("dwm"));
     CHECK(IsProtectedSystemProcess("svchost"));
+    CHECK(IsProtectedSystemProcess("lsaiso"));
+    CHECK(IsProtectedSystemProcess("secure system"));
+    CHECK(IsProtectedSystemProcess("explorer.exe"));
+    CHECK(IsProtectedSystemProcess("audiodg"));
+    CHECK(IsProtectedSystemProcess("shellexperiencehost"));
+    CHECK(IsProtectedSystemProcess("startmenuexperiencehost"));
     CHECK(IsProtectedSystemProcess("RamRocket.exe"));
     CHECK(!IsProtectedSystemProcess("chrome"));
     CHECK(!IsProtectedSystemProcess("Code.exe"));
     CHECK(!IsProtectedSystemProcess("notepad"));
+
+    // Custom hotkey config round-trip & theme lowercase normalization
+    const AppConfig hkCfg = ParseConfigText("theme=Nord-Frost\nhotkey=Ctrl+Shift+Alt+R\n");
+    CHECK(hkCfg.themeId == "nord-frost");
+    CHECK(hkCfg.hotkeySpec == "Ctrl+Shift+Alt+R");
+    const AppConfig hkRt = ParseConfigText(SerializeConfigText(hkCfg));
+    CHECK(hkRt.hotkeySpec == "Ctrl+Shift+Alt+R");
+
+    // Unicode process key case-folding & UTF-8 safe 64-byte truncation
+    CHECK(WideExeToProcessKey(L"\u0422\u0435\u0441\u0442.EXE") == WideExeToProcessKey(L"\u0442\u0435\u0441\u0442.exe"));
+    std::string longUtf8;
+    for (int i = 0; i < 40; ++i) longUtf8 += "\xC3\xA9"; // 80 bytes of 2-byte UTF-8 'e-acute'
+    const std::string truncKey = NormalizeProcessNameKey(longUtf8);
+    CHECK(truncKey.size() <= 64);
+    CHECK((truncKey.size() % 2) == 0); // never splits a 2-byte UTF-8 character
+
+    // ReadSmallFile succeeds even while an editor holds an open write handle (FILE_SHARE_WRITE)
+    wchar_t tmpDir[MAX_PATH]{};
+    if (GetTempPathW(MAX_PATH, tmpDir) > 0) {
+        const std::wstring tmpFile = std::wstring(tmpDir) + L"ramrocket_share_test.ini";
+        HANDLE hWriter = CreateFileW(tmpFile.c_str(), GENERIC_WRITE,
+                                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                     nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        CHECK(hWriter != INVALID_HANDLE_VALUE);
+        if (hWriter != INVALID_HANDLE_VALUE) {
+            const char sample[] = "[Meta]\nname=LiveEdit\n";
+            DWORD written = 0;
+            WriteFile(hWriter, sample, static_cast<DWORD>(sizeof(sample) - 1), &written, nullptr);
+            FlushFileBuffers(hWriter);
+            const std::string liveRead = ReadSmallFile(tmpFile, 65536);
+            CHECK(liveRead == sample);
+            CloseHandle(hWriter);
+            DeleteFileW(tmpFile.c_str());
+        }
+    }
+
+    // Admin-protected directory detection for Task Scheduler security warning
+    CHECK(!IsPathInAdminProtectedDirectory(L"C:\\Users\\Alice\\Downloads\\RamRocket\\RamRocket.exe"));
+    wchar_t pfBuf[MAX_PATH]{};
+    if (GetEnvironmentVariableW(L"ProgramFiles", pfBuf, MAX_PATH) > 0) {
+        CHECK(IsPathInAdminProtectedDirectory(std::wstring(pfBuf) + L"\\RamRocket\\RamRocket.exe"));
+    }
 
     // Task Scheduler action path validation (Review Focus #5)
     CHECK(FormatTaskActionPath(L"").empty());
@@ -580,6 +694,40 @@ void TestDownscaleTextCrispness() {
     CHECK(l65.btnAutoCleanRect.w > l65.btnTopmostRect.w);
     CHECK(l65.btnAdminRect.w >= l65.btnTopmostRect.w);
     CHECK(l65.btnExitRect.x + l65.btnExitRect.w <= l65.panelRect.x + l65.panelRect.w);
+
+    // 4. Adaptive checkbox checkmark chooses light tick on dark accent and dark tick on bright accent
+    const ColorArgb darkAccent{255, 24, 32, 56};
+    const ColorArgb brightAccent{255, 123, 147, 255};
+    const ColorArgb tickOnDark = ChooseCheckmarkColor(darkAccent);
+    const ColorArgb tickOnBright = ChooseCheckmarkColor(brightAccent);
+    CHECK(tickOnDark.r > 200 && tickOnDark.g > 200 && tickOnDark.b > 200);
+    CHECK(tickOnBright.r < 32 && tickOnBright.g < 32 && tickOnBright.b < 32);
+
+    // 5. ThirdMetricView and render fingerprint dirty-detection
+    SystemSnapshot snap{};
+    snap.ramPercent = 42;
+    snap.cpuPercent = 15;
+    snap.diskPercent = 8;
+    snap.gpuPercent = 63;
+    snap.netBytesPerSec = 2ULL * 1024 * 1024;
+    AppConfig cfg{};
+    cfg.thirdMetric = ThirdMetricMode::Gpu;
+    const ThirdMetricView gpuV = ComputeThirdMetricView(snap, cfg, t);
+    CHECK(gpuV.label == L"GPU" && gpuV.valueText == L"63%");
+    cfg.thirdMetric = ThirdMetricMode::Net;
+    const ThirdMetricView netV = ComputeThirdMetricView(snap, cfg, t);
+    CHECK(netV.label == L"NET" && netV.valueText == L"2.0M");
+
+    RenderState rs{};
+    rs.theme = t;
+    rs.config = cfg;
+    rs.snapshot = snap;
+    const WidgetLayout l100 = ComputeWidgetLayout(1.0f, PanelMode::Collapsed, false, t);
+    const std::uint64_t h1 = ComputeRenderFingerprint(l100, rs);
+    const std::uint64_t h2 = ComputeRenderFingerprint(l100, rs);
+    CHECK(h1 == h2);
+    rs.snapshot.ramPercent = 43;
+    CHECK(ComputeRenderFingerprint(l100, rs) != h1);
 }
 
 void TestLiveSystemMetricsSmoke() {
@@ -587,16 +735,22 @@ void TestLiveSystemMetricsSmoke() {
 
     SystemMetricsCollector collector;
     Sleep(50);
-    const SystemSnapshot snap = collector.Sample(true);
+    SystemSnapshot snap = collector.Sample(true);
     CHECK(snap.totalPhysBytes > 0);
     CHECK(snap.usedPhysBytes <= snap.totalPhysBytes);
     CHECK(snap.ramPercent >= 0 && snap.ramPercent <= 100);
     CHECK(snap.cpuPercent >= 0 && snap.cpuPercent <= 100);
     CHECK(snap.diskPercent >= 0 && snap.diskPercent <= 100);
-    // Confirms PROCESS_QUERY_LIMITED_INFORMATION alone returns live processes on Windows 10/11
+    // Confirms PROCESS_QUERY_LIMITED_INFORMATION + PrivateWorkingSetSize returns live processes
     CHECK(!snap.topProcesses.empty());
     CHECK(snap.topProcesses[0].workingSetBytes > 0);
     CHECK(!snap.topProcesses[0].processKey.empty());
+
+    // SampleInstantMemory must preserve delta-based cpuPercent while refreshing memory/processes
+    snap.cpuPercent = 77;
+    collector.SampleInstantMemory(snap, true);
+    CHECK(snap.cpuPercent == 77);
+    CHECK(!snap.topProcesses.empty());
 
     // Runtime smoke check for lazy GPU PDH & GetIfTable2 Net mode switching
     collector.SetThirdMetricMode(ThirdMetricMode::Gpu);
@@ -608,12 +762,87 @@ void TestLiveSystemMetricsSmoke() {
     Sleep(50);
     const SystemSnapshot netSnap = collector.Sample(false);
     CHECK(!FormatNetRateCompact(netSnap.netBytesPerSec).empty());
+    CHECK(netSnap.netDownBytesPerSec + netSnap.netUpBytesPerSec == netSnap.netBytesPerSec);
     collector.SetThirdMetricMode(ThirdMetricMode::Disk);
+}
+
+int RunValidateThemesMode(const std::wstring& dir) {
+    using namespace ramrocket;
+
+    WIN32_FIND_DATAW fd{};
+    HANDLE hFind = FindFirstFileW((dir + L"\\*.ini").c_str(), &fd);
+    if (hFind == INVALID_HANDLE_VALUE) {
+        std::fprintf(stderr, "No .ini themes found in target directory.\n");
+        return 1;
+    }
+
+    auto relLum = [](ColorArgb c) -> double {
+        auto lin = [](std::uint8_t ch) -> double {
+            const double s = static_cast<double>(ch) / 255.0;
+            return (s <= 0.03928) ? (s / 12.92) : std::pow((s + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+    };
+    auto contrast = [&](ColorArgb a, ColorArgb b) -> double {
+        const double l1 = relLum(a), l2 = relLum(b);
+        return ((std::max)(l1, l2) + 0.05) / ((std::min)(l1, l2) + 0.05);
+    };
+
+    std::set<std::wstring> seenNames;
+    int count = 0;
+    int errs = 0;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        const std::wstring fname = fd.cFileName;
+        const std::string raw = ReadSmallFile(dir + L"\\" + fname, 131072);
+        if (raw.empty()) {
+            std::fprintf(stderr, "Empty or unreadable theme file: %ls\n", fname.c_str());
+            ++errs;
+            continue;
+        }
+        const std::string stem = WideToUtf8(fname.substr(0, fname.size() - 4));
+        const Theme t = ParseThemeText(stem, raw);
+        if (t.name.empty() || t.name == Utf8ToWide(stem)) {
+            std::fprintf(stderr, "Missing [Meta] name= in %ls\n", fname.c_str());
+            ++errs;
+        }
+        if (!seenNames.insert(t.name).second) {
+            std::fprintf(stderr, "Duplicate theme name '%ls' in %ls\n", t.name.c_str(), fname.c_str());
+            ++errs;
+        }
+        const double textCr = contrast(t.textColor, t.bgTop);
+        if (textCr < 4.5) {
+            std::fprintf(stderr, "Low text contrast (%.2f:1) in %ls\n", textCr, fname.c_str());
+            ++errs;
+        }
+        const WidgetLayout lay = ComputeWidgetLayout(1.0f, PanelMode::Expanded, false, t);
+        if (lay.winW <= 0 || lay.winH <= 0) {
+            std::fprintf(stderr, "Invalid layout for %ls\n", fname.c_str());
+            ++errs;
+        }
+        ++count;
+    } while (FindNextFileW(hFind, &fd));
+    FindClose(hFind);
+
+    if (count < 1) {
+        std::fprintf(stderr, "Zero themes validated.\n");
+        return 1;
+    }
+    if (errs > 0) {
+        std::fprintf(stderr, "Theme validation failed with %d error(s) across %d skin(s).\n", errs, count);
+        return 1;
+    }
+    std::printf("Validated %d skin(s) via C++ Skin Engine v2 parser.\n", count);
+    return 0;
 }
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc >= 3 && std::strcmp(argv[1], "--validate-themes") == 0) {
+        return RunValidateThemesMode(ramrocket::Utf8ToWide(argv[2]));
+    }
+
     TestMetricsMath();
     TestClampingAndMidScreenDrawer();
     TestConfigParser();
