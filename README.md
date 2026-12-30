@@ -11,7 +11,7 @@
 
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus)
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square&logo=windows)
-![Binary Size](https://img.shields.io/badge/binary-~665%20KB-2EA44F?style=flat-square)
+![Binary Size](https://img.shields.io/badge/binary-~725%20KB-2EA44F?style=flat-square)
 ![Kernel Drivers](https://img.shields.io/badge/kernel%20drivers-0-brightgreen?style=flat-square)
 ![Skin Engine](https://img.shields.io/badge/skins-INI%20hot--reload-8A7BFF?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--2.0-blue?style=flat-square)
@@ -25,7 +25,7 @@ A lightweight, **themeable and freely resizable native C++20 / Win32 + GDI+** fl
 > **Why RamRocket exists**
 > Heavy commercial "RAM booster" widgets often run multiple kernel filter drivers, background services, and ad tasks (~100+ MB commit) while displaying inflated "1.8 GB released" popups that merely cleared Standby Cache Windows already treated as `Available`.
 >
-> **RamRocket** is an original, clean-room Win32/GDI+ utility in a single **~665 KB portable `.exe`** (~5.2 MB Active Private RAM, **0 kernel drivers**, **0 background services**) with **honest memory delta telemetry**, **live custom sizing**, **Windows 11 optimizations**, and a **hot-reloadable `.ini` skin engine** anyone can theme and share.
+> **RamRocket** is an original, clean-room Win32/GDI+ utility in a single **~725 KB portable `.exe`** (~5.2 MB Active Private RAM, **0 kernel drivers**, **0 background services**) with **honest memory delta telemetry**, **live custom sizing**, **Windows 11 optimizations**, and a **hot-reloadable `.ini` skin engine** anyone can theme and share.
 
 ---
 
@@ -33,16 +33,16 @@ A lightweight, **themeable and freely resizable native C++20 / Win32 + GDI+** fl
 
 - **Built for desktop customization (Rainmeter / TaskbarX / Bento setups)**:
   - **Skin Engine v2**: 3 layouts (`capsule`, `cards`, `compact`), 6 vector clean glyphs (`spark`, `bolt`, `sweep`, `ring`, `pulse`, `hex`), optional live 24-sample **sparklines**, selective 1–3 visible metrics (`164/224/284px`), custom short labels, horizontal/vertical gradients, and configurable glass sheen.
-  - **Custom live widget sizing (`65%–200%`)**: click the widget and use `Ctrl + Mouse Wheel` (`±5%`, with precision touchpad support), the inline `− / 100% / +` size bar inside the expanded drawer (click `%` to reset), right-click **Size** presets, or any exact integer `scale_pct` in `config.ini`.
+  - **Custom live widget sizing (`65%–200%`)**: click the widget and use `Ctrl + Mouse Wheel` (`±5%`, with precision touchpad support), keyboard `Ctrl + / - / 0` (and `Esc` / `←` / `→` in the drawer), the inline `− / 100% / +` size bar inside the expanded drawer (click `%` to reset), right-click **Size** presets, or any exact integer `scale_pct` in `config.ini` (with automatic work-area height cap on high-DPI displays).
   - **Live skin switching & automatic hot reload**: cycle skins inline (`‹ Theme ›`) inside the drawer, design visually in the browser **Visual Skin Studio**, or edit/drop any `.ini` file inside `themes/` (`ReadDirectoryChangesW`).
-  - **Windows 11 & daily controls**: native dark right-click menus, EcoQoS efficiency mode, **Click-through** pass-through HUD (`WS_EX_TRANSPARENT`), optional **Auto-hide in Fullscreen**, optional **Follow Windows Light/Dark** skin sync, `Lock Position`, per-widget `Opacity` (50%–100%), configurable `Auto-clean` threshold (`75%–95%`), optional global hotkey `Ctrl + Alt + R`, optional **GPU %** or **Network** throughput in the 3rd metric slot (0 kernel drivers), UAC-free elevated startup via Task Scheduler COM, and manual on-demand `Check for Updates...`.
+  - **Windows 11 & daily controls**: native dark right-click menus, EcoQoS efficiency mode, **Click-through** pass-through HUD (`WS_EX_TRANSPARENT`) with tray recovery tip, optional **Auto-hide in Fullscreen**, optional **Follow Windows Light/Dark** skin sync, `Lock Position`, per-widget `Opacity` (50%–100%), **adaptive `Auto-clean`** (`75%–95%` with hysteresis, low-yield exponential backoff, and automatic fullscreen/game pause), configurable global hotkey (default `Ctrl + Alt + R`, with conflict detection), optional **GPU %** (multi-engine per-adapter) or **Network** (`Down / Up` split) in the 3rd metric slot (0 kernel drivers), **Excluded Processes** submenu, User-SID-scoped UAC-free elevated startup via Task Scheduler COM, `Copy Diagnostics`, and manual on-demand `Check for Updates...`.
 - **Honest Windows memory trimmer (zero kernel drivers)**:
   - Trims accessible user-process working sets (`EmptyWorkingSet`) out of the box, with optional **Skip Active Window** and a per-app **Exclude List** (`exclude_processes`).
   - Optional elevated NT memory-list cleanup (`NtSetSystemInformation` `SystemMemoryListInformation`): `MemoryEmptyWorkingSets` (when unfiltered), `MemoryPurgeStandbyList`, and optional `MemoryFlushModifiedList`.
   - Reports **real physical `In-Use` reduction** (`beforeInUse - afterInUse`) separately from Standby/System Cache eviction.
 - **Interactive expandable diagnostics drawer**:
-  - Physical RAM, Commit Charge, **Kernel Nonpaged / Paged Pool**, and System Cache.
-  - **Interactive Top 4 processes** (queried only while expanded via `PROCESS_QUERY_LIMITED_INFORMATION`): left-click a row to trim that process group only, or right-click to **Trim Only**, **Exclude from Trim**, or **End Process** (protected OS processes blocked + confirmation prompt).
+  - Physical RAM, Commit Charge (with pressure alerts), **Kernel Nonpaged / Paged Pool** (with leak/pressure alerts), and System Cache.
+  - **Interactive Top 4 processes** by true **Active Private Working Set** (`PROCESS_MEMORY_COUNTERS_EX2`, queried only while expanded via `PROCESS_QUERY_LIMITED_INFORMATION` within the active Windows session): left-click a row to trim that process group only, or right-click to **Trim Only**, **Exclude from Trim**, or **End Process** (protected OS/shell processes blocked + confirmation prompt).
   - Granular cleanup toggles, `Always on Top`, optional `Auto-clean` threshold with cooldown, one-click `Elevate`, and `Exit`.
 
 ---
@@ -85,7 +85,7 @@ RamRocket ships with **21 curated starter skins** inside [`themes/`](themes/) (p
 
 | Metric | RamRocket (Release x64) |
 |---|---|
-| Standalone binary size (MinGW static UCRT) | **~665 KB** *(includes 6-size app icon)* |
+| Standalone binary size (MinGW static UCRT) | **~725 KB** *(includes 6-size app icon)* |
 | Active Private Working Set / Private Commit | **~5.2 MB / ~6.0 MB** |
 | Kernel drivers / Background services | **0 / 0** |
 | External runtime DLL dependencies | **None** (Windows system DLLs + UCRT only) |
@@ -111,7 +111,7 @@ If **Windows SmartScreen**, **Windows Defender**, or a few **VirusTotal** scanne
 
 ### Don't trust prebuilt binaries? Verify or build it yourself
 
-- **Transparent GitHub Actions CI builds:** Every official `RamRocket-x64.zip` published under **Releases** is compiled directly from this public repository on Microsoft-hosted GitHub Actions runners ([`.github/workflows/build.yml`](.github/workflows/build.yml)) — check the Actions tab for the exact build log and test results.
+- **Transparent GitHub Actions CI builds & checksums:** Every official `RamRocket-x64.zip` published under **Releases** is compiled directly from this public repository on Microsoft-hosted GitHub Actions runners ([`.github/workflows/build.yml`](.github/workflows/build.yml), verified on both MSVC x64 and MinGW-w64) with published `SHA256SUMS.txt` and GitHub build provenance attestation.
 - **Small, readable C++ codebase:** The entire app is 8 small `.cpp` files under [`src/`](src/) with zero obfuscation and zero bundled third-party binaries. Audit the code yourself and compile your own `RamRocket.exe` in seconds below.
 
 ---

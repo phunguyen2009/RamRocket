@@ -11,57 +11,57 @@
 
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus)
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square&logo=windows)
-![Binary Size](https://img.shields.io/badge/binary-~465%20KB-2EA44F?style=flat-square)
+![Binary Size](https://img.shields.io/badge/binary-~725%20KB-2EA44F?style=flat-square)
 ![Kernel Drivers](https://img.shields.io/badge/kernel%20drivers-0-brightgreen?style=flat-square)
 ![Skin Engine](https://img.shields.io/badge/skins-INI%20hot--reload-8A7BFF?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--2.0-blue?style=flat-square)
 
 Лёгкий, **настраиваемый и свободно масштабируемый нативный виджет на C++20 / Win32 + GDI+** для мониторинга (`RAM % | CPU % | DISK %`) и **честной очистки памяти Windows** — создан для любителей кастомизации рабочего стола и системных энтузиастов, которым нужен чистый HUD **без драйверов ядра** и с **поддержкой пользовательских `.ini`-скинов**.
 
-![RamRocket Themes Showcase](themes-preview.png)
+**[Интерактивная загрузка и предпросмотр 21 скина → ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev)**
+
+![RamRocket v1.5 Overview](showcase/01-hero-overview.png)
 
 > **Зачем нужен RamRocket**
 > Тяжёлые коммерческие «ускорители ОЗУ» часто устанавливают драйверы фильтров ядра, фоновые службы и рекламные задачи (~100+ МБ commit), при этом рисуя завышенные отчёты «освобождено 1.8 ГБ» за счёт очистки Standby Cache, который Windows уже считала доступной памятью (`Available`).
 >
-> **RamRocket** — это чистая утилита на Win32/GDI+ в одном **портативном `.exe` размером ~465 КБ** (~5 МБ активной приватной памяти, **0 драйверов ядра**, **0 фоновых служб**) с **честной телеметрией освобождения памяти**, **плавным изменением размера** и **движком `.ini`-скинов с горячей перезагрузкой**.
+> **RamRocket** — это чистая утилита на Win32/GDI+ в одном **портативном `.exe` размером ~725 КБ** (~5.2 МБ активной приватной памяти, **0 драйверов ядра**, **0 фоновых служб**) с **честной телеметрией освобождения памяти**, **плавным изменением размера**, **оптимизациями для Windows 11** и **движком `.ini`-скинов с горячей перезагрузкой**.
 
 ---
 
 ## Основные возможности
 
 - **Создан для кастомизации рабочего стола (Rainmeter / TaskbarX / Bento)**:
-  - **3 оригинальных макета**, задаваемых в скине: `capsule` (парящая стеклянная панель с микро-индикаторами), `cards` (раздельные плитки в стиле Bento) и `compact` (ультратонкая полоса 34px для центрированной панели задач).
-  - **4 векторных значка очистки**: `spark`, `bolt`, `sweep`, `ring` — с размещением слева (`left`) или справа (`right`).
-  - **Произвольный размер виджета (`65%–200%`)**: меняйте масштаб на лету с помощью `Ctrl + колесо мыши` над виджетом (`±5%`), панели `− / 100% / +` внутри раскрывающейся шторки (клик по `%` сбрасывает на `100%`), подменю ПКМ **Size** или точного значения `scale_pct` в `config.ini`.
-  - **Мгновенная смена и перезагрузка скинов**: переключение (`‹ Theme ›`) прямо в панели или ПКМ **Skins / Themes -> Reload Skins** без перезапуска.
-  - **Удобный контроль окна**: `Lock Position`, прозрачность `Opacity` (50%–100%), прилипание к краям экрана, авто-переворот панели вверх/вниз и Per-Monitor DPI Awareness V2.
+  - **Skin Engine v2**: 3 макета (`capsule`, `cards`, `compact`), **6 векторных значков** (`spark`, `bolt`, `sweep`, `ring`, `pulse`, `hex`), живые графики **sparkline** (24 отсчёта), выборочное отображение 1–3 метрик (`164/224/284px`), свои подписи, горизонтальные/вертикальные градиенты и настраиваемый блик стекла.
+  - **Произвольный размер (`65%–200%`)**: `Ctrl + колесо мыши` (`±5%`), `Ctrl + / - / 0`, панель `− / 100% / +` в шторке, подменю ПКМ **Size** или `scale_pct` в `config.ini`.
+  - **Мгновенная смена и автоперезагрузка скинов**: переключение (`‹ Theme ›`), визуальный редактор **Visual Skin Studio** в браузере и отслеживание папки `themes/` через `ReadDirectoryChangesW`.
+  - **Windows 11 и ежедневные функции**: тёмные контекстные меню, EcoQoS, режим **Click-through** (`WS_EX_TRANSPARENT`), автоскрытие в полноэкранном режиме, синхронизация со светлой/тёмной темой Windows, `Lock Position`, `Opacity` (50%–100%), **адаптивный Auto-clean** (гистерезис и пауза в полноэкранных играх), глобальная клавиша (`Ctrl + Alt + R`, настраиваемая), 3-й слот **Disk / GPU % / Network (Down/Up)**, автозапуск от имени администратора без UAC через Task Scheduler COM и ручная проверка обновлений `Check for Updates...`.
 - **Честная очистка памяти Windows (без драйверов ядра)**:
-  - Сжимает рабочие наборы доступных пользовательских процессов (`EmptyWorkingSet`) сразу без прав администратора.
-  - По желанию в режиме администратора вызывает `NtSetSystemInformation` (`SystemMemoryListInformation`): `MemoryEmptyWorkingSets`, `MemoryPurgeStandbyList` и опционально `MemoryFlushModifiedList`.
-  - Показывает **реальное снижение занятой физической памяти (`In-Use`)** отдельно от сброса Standby/System Cache.
-- **Раскрывающаяся панель диагностики**:
-  - Физическая ОЗУ, Commit Charge, **Kernel Nonpaged / Paged Pool** и System Cache.
-  - Топ-4 процесса по Working Set (опрашиваются только при раскрытой панели через `PROCESS_QUERY_LIMITED_INFORMATION` — минимальная нагрузка и дружелюбность к античитам).
-  - Переключатели режимов очистки, `Always on Top`, `Auto-clean` по порогу с задержкой, перезапуск с правами администратора (`Elevate`) и `Exit`.
+  - Сжимает рабочие наборы процессов (`EmptyWorkingSet`) с опциями **Skip Active Window** и списком исключений **Excluded Processes** (`exclude_processes`).
+  - В режиме администратора вызывает `NtSetSystemInformation` (`SystemMemoryListInformation`): `MemoryEmptyWorkingSets` (без фильтров), `MemoryPurgeStandbyList` и `MemoryFlushModifiedList`.
+  - Показывает **реальное снижение физической памяти `In-Use`** отдельно от сброса Standby/System Cache.
+- **Интерактивная панель диагностики**:
+  - Физическая ОЗУ, Commit Charge, **Kernel Nonpaged / Paged Pool** (с индикацией давления) и System Cache.
+  - **Интерактивный Топ-4 процессов** по Active Private Working Set (`PROCESS_QUERY_LIMITED_INFORMATION`): ЛКМ — сжать группу процессов, ПКМ — **Trim Only**, **Exclude from Trim** или **End Process** (защита критических процессов Windows + подтверждение).
+  - Переключатели очистки, `Always on Top`, `Auto-clean`, `Elevate`, `Copy Diagnostics` и `Exit`.
 
 ---
 
 ## Встроенные скины и скины сообщества
 
-В поставку входят 5 стартовых скинов в папке [`themes/`](../themes/):
+В поставку входит **21 стартовый скин** в папке [`themes/`](../themes/) (живой предпросмотр и **Visual Skin Studio** — на [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev)):
 
-| Скин | Макет | Стиль |
-|---|---|---|
-| **Obsidian Glass** *(по умолчанию)* | `capsule` | Тёмное полупрозрачное обсидиановое стекло + акценты индиго |
-| **Catppuccin Mocha** | `cards` | Тёплые пастельные плитки Bento |
-| **Taskbar Minimal** | `compact` | Ультратонкая моноширинная полоса 34px для панели задач |
-| **Nord Frost** | `capsule` | Северное стекло Polar Night + арктический бирюзовый индикатор |
-| **Cyber Mono** | `cards` | Чёткий терминальный HUD + неоновый изумрудный акцент |
+| Группа | Скины |
+|---|---|
+| **Engine v2 Showcase (2)** | **Telemetry Pulse** (`cards` + `sparkline` + `pulse`), **RAM Only Mini** (`capsule` 1 метрика `MEM` + `sparkline` + `hex`) |
+| **Светлые (4)** | **Mica Daylight** (`cards`), **Catppuccin Latte** (`cards`), **Paper Ink** (`compact`), **Alabaster Sage** (`capsule`) |
+| **Классика dev/ricer (7)** | **Obsidian Glass** *(по умолчанию)*, **Tokyo Night**, **Catppuccin Mocha**, **Nord Frost**, **Gruvbox Warm**, **Kanagawa Wave**, **Everforest Dark** |
+| **Минимализм и терминал (8)** | **Dracula Soft**, **Rosé Pine**, **Espresso Brass**, **Amber CRT**, **Cyber Mono**, **OLED Pure** (`compact`), **Graphite Strip** (`compact`), **Taskbar Minimal** (`compact`) |
 
 **Хотите опубликовать свой скин?**
-1. Прочитайте краткое руководство в [`themes/README.md`](../themes/README.md).
-2. Поместите ваш `.ini`-файл в `themes/` и проверьте его через **Reload Skins**.
-3. Откройте **Pull Request** с файлом `themes/<your-skin>.ini` или отправьте его через шаблон Issue **Community Skin Submission**!
+1. Прочитайте руководство в [`themes/README.md`](../themes/README.md).
+2. Поместите `.ini`-файл в `themes/` — RamRocket автоматически перезагрузит его на лету.
+3. Создайте и отправьте скин через **Visual Skin Studio** или откройте **Pull Request** с файлом `themes/<your-skin>.ini` и обновлением `themes/manifest.json`.
 
 ---
 
@@ -69,10 +69,12 @@
 
 | Метрика | RamRocket (Release x64) |
 |---|---|
-| Размер автономного бинарника (MinGW static UCRT) | **~465 КБ** |
+| Размер автономного бинарника (MinGW static UCRT) | **~725 КБ** *(включая 6-размерную иконку)* |
 | Active Private Working Set / Private Commit | **~5.2 МБ / ~6.0 МБ** |
 | Драйверы ядра / Фоновые службы | **0 / 0** |
 | Внешние зависимости DLL | **Нет** (только системные DLL Windows + UCRT) |
+
+*(О ложных срабатываниях SmartScreen/антивирусов на неподписанных open-source бинарниках и полном списке используемых API см. раздел **Security, Transparency & Antivirus False Positives** в [`README.md`](../README.md).)*
 
 ---
 

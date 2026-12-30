@@ -11,49 +11,49 @@
 
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus)
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square&logo=windows)
-![Binary Size](https://img.shields.io/badge/binary-~465%20KB-2EA44F?style=flat-square)
+![Binary Size](https://img.shields.io/badge/binary-~725%20KB-2EA44F?style=flat-square)
 ![Kernel Drivers](https://img.shields.io/badge/kernel%20drivers-0-brightgreen?style=flat-square)
 ![Skin Engine](https://img.shields.io/badge/skins-INI%20hot--reload-8A7BFF?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--2.0-blue?style=flat-square)
 
 Một tiện ích nổi siêu nhẹ viết thuần **C++20 / Win32 + GDI+** để theo dõi hệ thống (`RAM % | CPU % | DISK %`), **tùy biến giao diện & phóng to/thu nhỏ tự do**, cùng **công cụ dọn RAM Windows trung thực** — dành cho người thích tùy biến desktop và dân hệ thống cần một thanh HUD gọn đẹp, **không cài kernel driver** và hỗ trợ **skin `.ini` cộng đồng**.
 
-**[Trang tải & xem trước trực tiếp 19 skin → ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev)**
+**[Trang tải & xem trước trực tiếp 21 skin → ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev)**
 
-![RamRocket Themes Showcase](themes-preview.png)
+![RamRocket v1.5 Overview](showcase/01-hero-overview.png)
 
 > **Vì sao RamRocket ra đời**
 > Nhiều phần mềm "tăng tốc RAM" thương mại chạy kèm hàng loạt kernel driver, dịch vụ nền và tiến trình quảng cáo (chiếm ~100+ MB RAM), đồng thời phóng đại con số "đã giải phóng 1.8 GB" chỉ vì xóa bộ nhớ đệm Standby vốn đã được Windows tính là `Available`.
 >
-> **RamRocket** là công cụ Win32/GDI+ độc lập gọn trong **1 file `.exe` portable ~465 KB** (~5 MB Private RAM, **0 kernel driver**, **0 dịch vụ nền**), hiển thị **mức giảm RAM thực tế trung thực**, hỗ trợ **chỉnh kích thước trực tiếp theo ý muốn**, và dùng **hệ thống skin `.ini` tải nóng không cần khởi động lại**.
+> **RamRocket** là công cụ Win32/GDI+ độc lập gọn trong **1 file `.exe` portable ~725 KB** (~5.2 MB Active Private RAM, **0 kernel driver**, **0 dịch vụ nền**), hiển thị **mức giảm RAM thực tế trung thực**, hỗ trợ **chỉnh kích thước trực tiếp theo ý muốn**, **tối ưu Windows 11**, và dùng **hệ thống skin `.ini` tải nóng không cần khởi động lại**.
 
 ---
 
 ## Tính năng nổi bật
 
 - **Sinh ra cho tùy biến desktop (Rainmeter / TaskbarX / Bento)**:
-  - **3 bố cục gốc** chọn theo từng skin: `capsule` (thanh kính nổi kèm thanh tiến trình mảnh), `cards` (các ô Bento tách biệt), và `compact` (dải siêu mỏng 34px hợp với taskbar căn giữa).
-  - **4 biểu tượng dọn RAM vector sắc nét**: `spark`, `bolt`, `sweep`, `ring`, đặt được ở bên `left` hoặc `right`.
-  - **Chỉnh kích thước tùy ý (`65%–200%`)**: click vào widget rồi giữ `Ctrl + lăn chuột` (hỗ trợ cả cuộn mịn touchpad, mỗi bước `5%`), bấm thanh `− / 100% / +` ngay trong ngăn mở rộng (bấm vào `%` để về `100%`), chọn mức sẵn trong menu chuột phải **Size**, hoặc nhập số chính xác ở khóa `scale_pct` trong `config.ini`.
-  - **Đổi skin & tự động tải nóng tức thì**: chuyển nhanh (`‹ Theme ›`) trong ngăn mở rộng, hoặc lưu/thả file `.ini` vào `themes/` — RamRocket tự theo dõi thư mục (`ReadDirectoryChangesW`) và nạp lại ngay không cần khởi động lại.
-  - **Đầy đủ tùy chỉnh hằng ngày**: `Lock Position`, chỉnh độ mờ `Opacity` (50%–100%), chọn ngưỡng `Auto-clean` (`75%–95%`), phím tắt toàn cục tùy chọn `Ctrl + Alt + R` dọn RAM nhanh, tự hít mép màn hình, tự lật ngăn theo biên màn hình và Per-Monitor DPI Awareness V2.
+  - **Skin Engine v2**: 3 bố cục (`capsule`, `cards`, `compact`), **6 biểu tượng dọn RAM vector** (`spark`, `bolt`, `sweep`, `ring`, `pulse`, `hex`), biểu đồ **sparkline** 24 mẫu, chọn hiển thị 1–3 chỉ số (`164/224/284px`), nhãn tùy chỉnh, gradient ngang/dọc và ánh kính đỉnh.
+  - **Chỉnh kích thước tùy ý (`65%–200%`)**: click vào widget rồi dùng `Ctrl + lăn chuột` (`±5%`, hỗ trợ cuộn mịn touchpad), `Ctrl + / - / 0`, thanh `− / 100% / +` trong ngăn mở rộng, menu chuột phải **Size**, hoặc `scale_pct` trong `config.ini`.
+  - **Đổi skin & tự động tải nóng tức thì**: chuyển nhanh (`‹ Theme ›`) trong ngăn mở rộng, thiết kế trực quan bằng **Visual Skin Studio** trên web, hoặc lưu/thả file `.ini` vào `themes/` (`ReadDirectoryChangesW`).
+  - **Tối ưu Windows 11 & tiện ích hằng ngày**: menu chuột phải tối tự động, EcoQoS, chế độ xuyên chuột **Click-through** (`WS_EX_TRANSPARENT`), tự ẩn khi toàn màn hình (**Auto-hide in Fullscreen**), đồng bộ giao diện Sáng/Tối theo Windows, `Lock Position`, `Opacity` (50%–100%), **Auto-clean thông minh** (chống giật lặp & tạm dừng khi chơi game toàn màn hình), phím tắt toàn cục tùy chỉnh (`Ctrl + Alt + R`), ô chỉ số thứ 3 chuyển được sang **GPU %** (đa engine) hoặc **Network** (Down/Up), khởi động quyền Admin không UAC qua Task Scheduler COM, và kiểm tra cập nhật thủ công `Check for Updates...`.
 - **Công cụ dọn RAM Windows trung thực (không kernel driver)**:
-  - Cắt gọn working set của các tiến trình người dùng (`EmptyWorkingSet`) ngay ở chế độ thường.
-  - Hỗ trợ tùy chọn chạy quyền Admin với NT memory list (`NtSetSystemInformation` `SystemMemoryListInformation`): `MemoryEmptyWorkingSets`, `MemoryPurgeStandbyList` và tùy chọn `MemoryFlushModifiedList`.
+  - Cắt gọn working set của các tiến trình người dùng (`EmptyWorkingSet`) kèm tùy chọn **Skip Active Window** và danh sách ngoại lệ **Excluded Processes** (`exclude_processes`).
+  - Hỗ trợ tùy chọn chạy quyền Admin với NT memory list (`NtSetSystemInformation` `SystemMemoryListInformation`): `MemoryEmptyWorkingSets` (khi không lọc), `MemoryPurgeStandbyList` và `MemoryFlushModifiedList`.
   - Báo cáo **lượng RAM vật lý `In-Use` thực sự giảm** (`beforeInUse - afterInUse`) tách biệt hoàn toàn với phần Standby/System Cache.
-- **Ngăn chẩn đoán mở rộng trực tiếp**:
-  - Theo dõi RAM vật lý, Commit Charge, **Kernel Nonpaged / Paged Pool** và System Cache.
-  - Top 4 tiến trình dùng Working Set cao nhất (chỉ truy vấn khi mở ngăn bằng quyền nhẹ `PROCESS_QUERY_LIMITED_INFORMATION`, thân thiện với anti-cheat và tiết kiệm CPU).
-  - Nút bật/tắt từng chế độ dọn, `Always on Top`, `Auto-clean` theo ngưỡng có cooldown, nút `Elevate` nâng quyền một chạm và `Exit`.
+- **Ngăn chẩn đoán tương tác mở rộng**:
+  - Theo dõi RAM vật lý, Commit Charge, **Kernel Nonpaged / Paged Pool** (cảnh báo áp lực bất thường) và System Cache.
+  - **Top 4 tiến trình tương tác** theo Active Private Working Set (chỉ truy vấn khi mở ngăn bằng `PROCESS_QUERY_LIMITED_INFORMATION`): bấm trái để trim riêng nhóm tiến trình, bấm phải để **Trim Only**, **Exclude from Trim**, hoặc **End Process** (chặn tiến trình hệ thống trọng yếu + hộp thoại xác nhận).
+  - Nút bật/tắt từng chế độ dọn, `Always on Top`, `Auto-clean`, `Elevate`, `Copy Diagnostics` và `Exit`.
 
 ---
 
 ## Skin đi kèm & Đóng góp cộng đồng
 
-RamRocket tích hợp sẵn **19 skin tinh tuyển** trong thư mục [`themes/`](../themes/) (xem trước trực tiếp tại [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev)):
+RamRocket tích hợp sẵn **21 skin tinh tuyển** trong thư mục [`themes/`](../themes/) (xem trước trực tiếp và tự tạo skin tại [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev)):
 
 | Nhóm | Danh sách skin |
 |---|---|
+| **Engine v2 Showcase (2)** | **Telemetry Pulse** (`cards` + `sparkline` + `pulse`), **RAM Only Mini** (`capsule` 1 chỉ số `MEM` + `sparkline` + `hex`) |
 | **Sáng & giấy (4)** | **Mica Daylight** (`cards`), **Catppuccin Latte** (`cards`), **Paper Ink** (`compact`), **Alabaster Sage** (`capsule`) |
 | **Kinh điển dev/ricer (7)** | **Obsidian Glass** *(mặc định)*, **Tokyo Night**, **Catppuccin Mocha**, **Nord Frost**, **Gruvbox Warm**, **Kanagawa Wave**, **Everforest Dark** |
 | **Tối giản & phần cứng (8)** | **Dracula Soft**, **Rosé Pine**, **Espresso Brass**, **Amber CRT**, **Cyber Mono**, **OLED Pure** (`compact`), **Graphite Strip** (`compact`), **Taskbar Minimal** (`compact`) |
@@ -61,7 +61,7 @@ RamRocket tích hợp sẵn **19 skin tinh tuyển** trong thư mục [`themes/`
 **Muốn chia sẻ skin của riêng bạn?**
 1. Xem hướng dẫn ngắn gọn trong [`themes/README.md`](../themes/README.md).
 2. Thả hoặc chỉnh file `.ini` trong `themes/` — RamRocket tự động nạp nóng tức thì khi lưu.
-3. Xem trước và gửi nhanh bằng nút **Gửi skin** trên [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev), hoặc mở **Pull Request** thêm `themes/<ten-skin>.ini` và cập nhật `themes/manifest.json`.
+3. Thiết kế & gửi nhanh bằng **Visual Skin Studio** trên [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev), hoặc mở **Pull Request** thêm `themes/<ten-skin>.ini` và cập nhật `themes/manifest.json`.
 
 ---
 
@@ -69,10 +69,12 @@ RamRocket tích hợp sẵn **19 skin tinh tuyển** trong thư mục [`themes/`
 
 | Chỉ số | RamRocket (Release x64) |
 |---|---|
-| Dung lượng file `.exe` độc lập (MinGW static UCRT) | **~465 KB** |
+| Dung lượng file `.exe` độc lập (MinGW static UCRT) | **~725 KB** *(gồm icon 6 kích cỡ)* |
 | Active Private Working Set / Private Commit | **~5.2 MB / ~6.0 MB** |
 | Kernel driver / Dịch vụ nền | **0 / 0** |
 | Thư viện DLL ngoài cần cài thêm | **Không có** (chỉ dùng DLL hệ thống Windows + UCRT) |
+
+*(Về cảnh báo nhầm SmartScreen/Antivirus cho file mã nguồn mở chưa ký số và danh sách đầy đủ API sử dụng, xem mục **Security, Transparency & Antivirus False Positives** trong [`README.md`](../README.md).)*
 
 ---
 

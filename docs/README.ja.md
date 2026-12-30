@@ -11,57 +11,57 @@
 
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus)
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square&logo=windows)
-![Binary Size](https://img.shields.io/badge/binary-~465%20KB-2EA44F?style=flat-square)
+![Binary Size](https://img.shields.io/badge/binary-~725%20KB-2EA44F?style=flat-square)
 ![Kernel Drivers](https://img.shields.io/badge/kernel%20drivers-0-brightgreen?style=flat-square)
 ![Skin Engine](https://img.shields.io/badge/skins-INI%20hot--reload-8A7BFF?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--2.0-blue?style=flat-square)
 
 軽量で**スキン変更・サイズ自由調整に対応したネイティブ C++20 / Win32 + GDI+** フローティングモニター（`RAM % | CPU % | DISK %`）および**誠実な Windows メモリトリマー**です。**カーネルドライバ不要**・**コミュニティ製 `.ini` スキン対応**で、デスクトップカスタマイズ愛好家向けに設計されています。
 
-![RamRocket Themes Showcase](themes-preview.png)
+**[21 種類のスキンをライブ試用・ダウンロード → ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev)**
+
+![RamRocket v1.5 Overview](showcase/01-hero-overview.png)
 
 > **RamRocket を作った理由**
 > 重い商用「RAM ブースター」の多くは複数のカーネルフィルタドライバや常駐サービス、広告タスク（100MB 以上のコミット）を動かしつつ、Windows がすでに `Available` とみなしているスタンバイキャッシュを消しただけで「1.8 GB 解放」と誇張表示します。
 >
-> **RamRocket** は単体 **~465 KB のポータブル `.exe`**（プライベートメモリ約 5 MB、**カーネルドライバ 0**、**常駐サービス 0**）で動作するクリーンな Win32/GDI+ ユーティリティです。**実物理メモリの削減量を正直に表示**し、**自由なリサイズ**と**再起動不要の `.ini` スキンエンジン**を備えています。
+> **RamRocket** は単体 **~725 KB のポータブル `.exe`**（アクティブプライベートメモリ約 5.2 MB、**カーネルドライバ 0**、**常駐サービス 0**）で動作するクリーンな Win32/GDI+ ユーティリティです。**実物理メモリの削減量を正直に表示**し、**自由なリサイズ**、**Windows 11 最適化**、**再起動不要の `.ini` スキンエンジン**を備えています。
 
 ---
 
 ## 主な特徴
 
 - **デスクトップカスタマイズ向け設計（Rainmeter / TaskbarX / Bento 対応）**：
-  - スキンごとに選べる **3 種類のオリジナルレイアウト**：`capsule`（マイクロバー付きガラスバー）、`cards`（Bento 分割タイル）、`compact`（中央揃えタスクバー向け 34px 極薄バー）。
-  - **4 種類のベクターアイコン**：`spark`、`bolt`、`sweep`、`ring` を左右（`left` / `right`）どちらにも配置可能。
-  - **自由なサイズ変更（`65%–200%`）**：ウィジェット上で `Ctrl + マウスホイール`（`±5%` 刻み）、展開ドロワー内の `− / 100% / +` バー（`%` クリックで `100%` にリセット）、右クリックの **Size** メニュー、または `config.ini` の `scale_pct` で任意の数値に調整可能。
-  - **リアルタイムスキン切替＆ホットリロード**：ドロワー内の `‹ Theme ›` や右クリック **Skins / Themes -> Reload Skins** で再起動なしに即反映。
-  - **細かな配置機能**：位置固定（`Lock Position`）、不透明度（`Opacity` 50%–100%）、画面端スナップ、画面上下での自動反転、Per-Monitor DPI Awareness V2 対応。
+  - **Skin Engine v2**：3 種類のレイアウト（`capsule`、`cards`、`compact`）、**6 種類のベクターアイコン**（`spark`、`bolt`、`sweep`、`ring`、`pulse`、`hex`）、24 サンプルのライブ **sparkline**、1〜3 指標の選択表示（`164/224/284px`）、カスタムラベル、水平／垂直グラデーション、ガラス光沢。
+  - **自由なサイズ変更（`65%–200%`）**：`Ctrl + マウスホイール`（`±5%`）、`Ctrl + / - / 0`、ドロワー内 `− / 100% / +`、右クリック **Size**、または `config.ini` の `scale_pct`。
+  - **リアルタイム切替＆自動ホットリロード**：ドロワー内 `‹ Theme ›`、ブラウザ版 **Visual Skin Studio**、`themes/` フォルダ監視（`ReadDirectoryChangesW`）。
+  - **Windows 11＆実用コントロール**：ダークモード対応メニュー、EcoQoS、マウス透過 **Click-through**（`WS_EX_TRANSPARENT`）、フルスクリーン自動非表示、Windows ライト／ダーク同期、`Lock Position`、`Opacity`（50%–100%）、**適応型 Auto-clean**（ヒステリシス＋フルスクリーン一時停止）、グローバルホットキー（`Ctrl + Alt + R`、変更可）、第 3 指標の **Disk / GPU % / Network (Down/Up)** 切替、Task Scheduler COM による UAC なし管理者自動起動、手動 `Check for Updates...`。
 - **誠実な Windows メモリ解放（カーネルドライバ 0）**：
-  - 通常権限のままユーザープロセスのワーキングセットを整理（`EmptyWorkingSet`）。
-  - 管理者権限時は `NtSetSystemInformation`（`SystemMemoryListInformation`）による `MemoryEmptyWorkingSets`、`MemoryPurgeStandbyList`、オプションの `MemoryFlushModifiedList` を実行可能。
+  - 通常権限のまま `EmptyWorkingSet` でワーキングセットを整理（**Skip Active Window** および **Excluded Processes** 対応）。
+  - 管理者権限時は `NtSetSystemInformation`（`SystemMemoryListInformation`）による `MemoryEmptyWorkingSets`、`MemoryPurgeStandbyList`、`MemoryFlushModifiedList` を実行可能。
   - **実物理 `In-Use` 削減量**とスタンバイ／システムキャッシュ解放量を分けて表示。
-- **展開可能なライブ診断ドロワー**：
-  - 物理 RAM、コミットチャージ、**カーネル非ページ／ページプール**、システムキャッシュを表示。
-  - ワーキングセット上位 4 プロセスを表示（展開中のみ最小権限 `PROCESS_QUERY_LIMITED_INFORMATION` で取得するため低負荷かつアンチチートにも配慮）。
-  - 解放項目の個別トグル、`Always on Top`、クールダウン付き自動クリーン（`Auto-clean`）、ワンクリック昇格（`Elevate`）、終了（`Exit`）。
+- **インタラクティブ診断ドロワー**：
+  - 物理 RAM、コミットチャージ、**カーネル非ページ／ページプール**（圧力ハイライト付き）、システムキャッシュ。
+  - **インタラクティブ上位 4 プロセス**（Active Private Working Set、`PROCESS_QUERY_LIMITED_INFORMATION`）：左クリックで個別トリム、右クリックで **Trim Only**、**Exclude from Trim**、**End Process**（システム重要プロセス保護＋確認ダイアログ）。
+  - 解放トグル、`Always on Top`、`Auto-clean`、`Elevate`、`Copy Diagnostics`、`Exit`。
 
 ---
 
 ## 同梱スキン＆コミュニティ投稿
 
-[`themes/`](../themes/) に 5 種類のオリジナルスキンを標準同梱しています：
+[`themes/`](../themes/) に **21 種類の厳選スキン**を同梱しています（[ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev) でライブプレビューおよび **Visual Skin Studio** が利用可能）：
 
-| スキン | レイアウト | スタイル |
-|---|---|---|
-| **Obsidian Glass** *（既定）* | `capsule` | 深みのある黒曜石グラス＋インディゴアクセント |
-| **Catppuccin Mocha** | `cards` | 温かみのあるパステル調 Bento タイル |
-| **Taskbar Minimal** | `compact` | 中央揃えタスクバー向け 34px 等幅極薄バー |
-| **Nord Frost** | `capsule` | 北欧 Polar Night グラス＋シアンリング |
-| **Cyber Mono** | `cards` | シャープな端末風 HUD＋エメラルド配色 |
+| グループ | スキン |
+|---|---|
+| **Engine v2 Showcase (2)** | **Telemetry Pulse**（`cards` + `sparkline` + `pulse`）、**RAM Only Mini**（`capsule` 1 指標 `MEM` + `sparkline` + `hex`） |
+| **ライト＆ペーパー (4)** | **Mica Daylight**、**Catppuccin Latte**、**Paper Ink**、**Alabaster Sage** |
+| **定番 dev/ricer (7)** | **Obsidian Glass** *（既定）*、**Tokyo Night**、**Catppuccin Mocha**、**Nord Frost**、**Gruvbox Warm**、**Kanagawa Wave**、**Everforest Dark** |
+| **ミニマル＆端末 (8)** | **Dracula Soft**、**Rosé Pine**、**Espresso Brass**、**Amber CRT**、**Cyber Mono**、**OLED Pure**、**Graphite Strip**、**Taskbar Minimal** |
 
 **自作スキンを公開したい場合：**
 1. [`themes/README.md`](../themes/README.md) の 1 ページガイドを確認してください。
-2. `.ini` ファイルを `themes/` に入れ、**Reload Skins** で実機確認します。
-3. `themes/<your-skin>.ini` を追加する **Pull Request**、または **Community Skin Submission** Issue テンプレートから投稿できます。
+2. `.ini` ファイルを `themes/` に入れると自動でホットリロードされます。
+3. **Visual Skin Studio** または `themes/<your-skin>.ini` と `themes/manifest.json` を更新する **Pull Request** で投稿できます。
 
 ---
 
@@ -69,10 +69,12 @@
 
 | 指標 | RamRocket (Release x64) |
 |---|---|
-| スタンドアロン実行ファイルサイズ（MinGW 静的 UCRT） | **~465 KB** |
+| スタンドアロン実行ファイルサイズ（MinGW 静的 UCRT） | **~725 KB** *（6 サイズのアイコン含む）* |
 | アクティブプライベートワーキングセット / プライベートコミット | **~5.2 MB / ~6.0 MB** |
 | カーネルドライバ / 常駐サービス | **0 / 0** |
 | 外部ランタイム DLL 依存 | **なし**（Windows システム DLL＋UCRT のみ） |
+
+*（未署名オープンソース実行ファイルに対する SmartScreen／ウイルス対策誤検知の説明と使用 API 一覧は [`README.md`](../README.md) の **Security, Transparency & Antivirus False Positives** をご覧ください。）*
 
 ---
 

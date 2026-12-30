@@ -11,57 +11,57 @@
 
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus)
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square&logo=windows)
-![Binary Size](https://img.shields.io/badge/binary-~465%20KB-2EA44F?style=flat-square)
+![Binary Size](https://img.shields.io/badge/binary-~725%20KB-2EA44F?style=flat-square)
 ![Kernel Drivers](https://img.shields.io/badge/kernel%20drivers-0-brightgreen?style=flat-square)
 ![Skin Engine](https://img.shields.io/badge/skins-INI%20hot--reload-8A7BFF?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--2.0-blue?style=flat-square)
 
 一款轻量、**支持自定义主题与自由缩放的原生 C++20 / Win32 + GDI+** 桌面悬浮监控条（`RAM % | CPU % | DISK %`）与**诚实的 Windows 内存清理工具**——专为桌面美化玩家与系统爱好者打造，**零内核驱动**，支持**社区 `.ini` 皮肤热重载**。
 
-![RamRocket Themes Showcase](themes-preview.png)
+**[在线交互预览 21 套皮肤与下载 → ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev)**
+
+![RamRocket v1.5 Overview](showcase/01-hero-overview.png)
 
 > **为什么开发 RamRocket**
 > 许多臃肿的商业“内存加速球”往往常驻多个内核过滤驱动、后台服务与广告任务（占用 100+ MB 内存），并把清理 Windows 本就视为可用（`Available`）的 Standby 缓存夸大显示为“已释放 1.8 GB”。
 >
-> **RamRocket** 采用纯原生 Win32/GDI+ 编写，单个**便携式 `.exe` 仅 ~465 KB**（约 5 MB 私有活动内存，**0 内核驱动**，**0 后台服务**），提供**真实内存释放统计**、**自由缩放尺寸**以及**无需重启的 `.ini` 皮肤引擎**。
+> **RamRocket** 采用纯原生 Win32/GDI+ 编写，单个**便携式 `.exe` 仅 ~725 KB**（约 5.2 MB 活动私有内存，**0 内核驱动**，**0 后台服务**），提供**真实内存释放统计**、**自由缩放尺寸**、**Windows 11 深度适配**以及**无需重启的 `.ini` 皮肤引擎**。
 
 ---
 
 ## 核心特性
 
 - **专为桌面美化打造（适配 Rainmeter / TaskbarX / Bento 风格）**：
-  - **3 种原创布局**按皮肤切换：`capsule`（悬浮玻璃胶囊 + 微型进度条）、`cards`（Bento 分块卡片）、`compact`（34px 超薄单行条，适配居中任务栏）。
-  - **4 种矢量清理图标**：`spark`、`bolt`、`sweep`、`ring`，可放置在左侧（`left`）或右侧（`right`）。
-  - **自由调节窗口大小（`65%–200%`）**：悬停时按住 `Ctrl + 鼠标滚轮` 实时缩放（每次 `±5%`），或在展开抽屉中点击 `− / 100% / +`（点击百分比重置为 `100%`）、右键菜单 **Size** 预设，或在 `config.ini` 中指定任意 `scale_pct` 整数。
-  - **实时切换与热重载皮肤**：在抽屉内点击 `‹ Theme ›` 切换，或右键 **Skins / Themes -> Reload Skins** 立即生效，无需重启。
-  - **桌面细节控制**：位置锁定（`Lock Position`）、透明度（`Opacity` 50%–100%）、屏幕边缘吸附、接近边缘自动上下翻转，以及 Per-Monitor DPI Awareness V2。
+  - **Skin Engine v2**：3 种布局（`capsule`、`cards`、`compact`）、**6 种矢量清理图标**（`spark`、`bolt`、`sweep`、`ring`、`pulse`、`hex`）、24 点实时 **sparkline** 折线图、1–3 项可选指标（`164/224/284px`）、自定义短标签、水平/垂直渐变及玻璃高光。
+  - **自由缩放（`65%–200%`）**：`Ctrl + 鼠标滚轮`（`±5%`）、`Ctrl + / - / 0`、抽屉内 `− / 100% / +`、右键 **Size** 预设或 `config.ini` 中的 `scale_pct`。
+  - **实时切换与自动热重载**：支持抽屉切换（`‹ Theme ›`）、浏览器端 **Visual Skin Studio** 可视化配色，以及 `themes/` 目录自动监控（`ReadDirectoryChangesW`）。
+  - **Windows 11 与日常控制**：原生暗色右键菜单、EcoQoS 效率模式、鼠标穿透 **Click-through**（`WS_EX_TRANSPARENT`）、全屏自动隐藏、跟随系统浅色/深色主题、`Lock Position`、`Opacity`（50%–100%）、**自适应 Auto-clean**（迟滞回退 + 全屏游戏暂停）、可配置全局快捷键（默认 `Ctrl + Alt + R`）、第 3 项指标切换 **Disk / GPU % / Network (Down/Up)**、Task Scheduler COM 免 UAC 管理员开机启动，以及手动 `Check for Updates...`。
 - **诚实的 Windows 内存清理（零内核驱动）**：
-  - 普通权限即可修剪可访问用户进程的工作集（`EmptyWorkingSet`）。
-  - 可选管理员权限调用 NT 内存列表接口（`NtSetSystemInformation` `SystemMemoryListInformation`）：支持 `MemoryEmptyWorkingSets`、`MemoryPurgeStandbyList` 以及可选 `MemoryFlushModifiedList`。
+  - 普通权限即可修剪用户进程工作集（`EmptyWorkingSet`），支持 **Skip Active Window** 与 **Excluded Processes** 白名单（`exclude_processes`）。
+  - 可选管理员权限调用 `NtSetSystemInformation`（`SystemMemoryListInformation`）：`MemoryEmptyWorkingSets`、`MemoryPurgeStandbyList`、`MemoryFlushModifiedList`。
   - 将**实际物理 `In-Use` 内存减少量**与 Standby/系统缓存回收分开清晰展示。
-- **可展开的实时诊断抽屉**：
-  - 显示物理内存、提交内存（Commit Charge）、**内核非分页/分页池（Kernel NP / P）**与系统缓存。
-  - 按工作集占用显示前 4 个进程（仅展开时使用最小权限 `PROCESS_QUERY_LIMITED_INFORMATION` 查询，低开销且对反作弊友好）。
-  - 独立清理开关、`Always on Top`、带冷却时间的阈值自动清理（`Auto-clean`）、一键提权（`Elevate`）与退出（`Exit`）。
+- **可交互实时诊断抽屉**：
+  - 物理内存、Commit Charge、**内核非分页/分页池（Kernel NP / P）**（异常压力高亮）与系统缓存。
+  - **可交互 Top 4 进程**（按 Active Private Working Set，仅展开时以 `PROCESS_QUERY_LIMITED_INFORMATION` 查询）：左键单独修剪，右键 **Trim Only**、**Exclude from Trim** 或 **End Process**（系统关键进程保护 + 二次确认）。
+  - 清理开关、`Always on Top`、`Auto-clean`、`Elevate`、`Copy Diagnostics` 与 `Exit`。
 
 ---
 
 ## 内置皮肤与社区投稿
 
-RamRocket 在 [`themes/`](../themes/) 中自带 5 套原创初始皮肤：
+RamRocket 在 [`themes/`](../themes/) 中内置 **21 套精选皮肤**（可在 [ramrocket.matthew-blog.workers.dev](https://ramrocket.matthew-blog.workers.dev) 实时预览并在 **Visual Skin Studio** 中定制）：
 
-| 皮肤 | 布局 | 风格 |
-|---|---|---|
-| **Obsidian Glass** *（默认）* | `capsule` | 深邃黑曜石半透明玻璃 + 靛蓝点缀 |
-| **Catppuccin Mocha** | `cards` | 柔和暖色调 Bento 分块卡片 |
-| **Taskbar Minimal** | `compact` | 34px 超薄等宽状态条，适配居中任务栏 |
-| **Nord Frost** | `capsule` | 北欧极夜磨砂玻璃 + 冰青色环形图标 |
-| **Cyber Mono** | `cards` | 锐利终端 HUD + 霓虹翡翠绿遥测配色 |
+| 分组 | 皮肤列表 |
+|---|---|
+| **Engine v2 展示 (2)** | **Telemetry Pulse**（`cards` + `sparkline` + `pulse`）、**RAM Only Mini**（`capsule` 单指标 `MEM` + `sparkline` + `hex`） |
+| **浅色与纸感 (4)** | **Mica Daylight**、**Catppuccin Latte**、**Paper Ink**、**Alabaster Sage** |
+| **经典开发配色 (7)** | **Obsidian Glass** *（默认）*、**Tokyo Night**、**Catppuccin Mocha**、**Nord Frost**、**Gruvbox Warm**、**Kanagawa Wave**、**Everforest Dark** |
+| **极简与终端 (8)** | **Dracula Soft**、**Rosé Pine**、**Espresso Brass**、**Amber CRT**、**Cyber Mono**、**OLED Pure**、**Graphite Strip**、**Taskbar Minimal** |
 
 **想发布你自己的皮肤？**
 1. 阅读 [`themes/README.md`](../themes/README.md) 中的单页制作指南。
-2. 将你的 `.ini` 皮肤放入 `themes/`，右键 **Reload Skins** 实时预览。
-3. 提交 **Pull Request** 添加 `themes/<your-skin>.ini`，或通过 **Community Skin Submission** Issue 模板直接投稿！
+2. 将 `.ini` 皮肤放入 `themes/`，RamRocket 会自动热重载。
+3. 通过 **Visual Skin Studio** 投稿，或提交 **Pull Request** 添加 `themes/<your-skin>.ini` 并更新 `themes/manifest.json`。
 
 ---
 
@@ -69,10 +69,12 @@ RamRocket 在 [`themes/`](../themes/) 中自带 5 套原创初始皮肤：
 
 | 指标 | RamRocket (Release x64) |
 |---|---|
-| 独立可执行文件体积（MinGW 静态 UCRT） | **~465 KB** |
+| 独立可执行文件体积（MinGW 静态 UCRT） | **~725 KB** *（含 6 尺寸应用图标）* |
 | 活动私有工作集 / 私有提交内存 | **~5.2 MB / ~6.0 MB** |
 | 内核驱动 / 后台服务 | **0 / 0** |
 | 外部运行库 DLL 依赖 | **无**（仅依赖 Windows 系统 DLL + UCRT） |
+
+*（关于未签名开源二进制文件的 SmartScreen / 杀毒误报说明及完整 API 清单，请参阅 [`README.md`](../README.md) 中的 **Security, Transparency & Antivirus False Positives** 章节。）*
 
 ---
 
