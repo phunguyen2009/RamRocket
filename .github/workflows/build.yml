@@ -13,6 +13,10 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -23,10 +27,10 @@ jobs:
       - name: Build Release binary and tests
         run: cmake --build build --config Release
 
-      - name: Run unit tests
+      - name: Run unit tests and C++ skin validator
         run: ctest --test-dir build -C Release --output-on-failure
 
-      - name: Validate themes/*.ini and manifest.json
+      - name: Validate themes/manifest.json sync
         shell: pwsh
         run: |
           $iniFiles = Get-ChildItem themes -Filter '*.ini' | Sort-Object Name
@@ -37,39 +41,9 @@ jobs:
           if (($diskNames -join ',') -ne ($manNames -join ',')) {
             throw "themes/manifest.json does not match themes/*.ini on disk"
           }
-          $seenNames = @{}
-          foreach ($f in $iniFiles) {
-            $hasName = $false
-            foreach ($line in (Get-Content $f.FullName)) {
-              $t = $line.Trim()
-              if (-not $t -or $t.StartsWith('[') -or $t.StartsWith('#') -or $t.StartsWith(';')) { continue }
-              $parts = $t.Split('=', 2)
-              if ($parts.Count -ne 2) { continue }
-              $k = $parts[0].Trim().ToLowerInvariant()
-              $v = $parts[1].Trim()
-              if ($k -eq 'name' -and $v.Length -gt 0) {
-                if ($seenNames.ContainsKey($v)) { throw "Duplicate theme name '$v' in $($f.Name)" }
-                $seenNames[$v] = $true
-                $hasName = $true
-              }
-              if ($k -eq 'layout_style' -and @('capsule','compact','cards','bento') -notcontains $v.ToLowerInvariant()) {
-                throw "Invalid layout_style '$v' in $($f.Name)"
-              }
-              if ($k -eq 'clean_icon' -and @('spark','bolt','sweep','ring','pulse','hex') -notcontains $v.ToLowerInvariant()) {
-                throw "Invalid clean_icon '$v' in $($f.Name)"
-              }
-              if ($k -eq 'metric_style' -and @('bars','sparkline','graph','none','minimal') -notcontains $v.ToLowerInvariant()) {
-                throw "Invalid metric_style '$v' in $($f.Name)"
-              }
-              if ($v.StartsWith('#') -and $v -notmatch '^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$') {
-                throw "Invalid hex color '$v' for '$k' in $($f.Name)"
-              }
-            }
-            if (-not $hasName) { throw "Missing [Meta] name= in $($f.Name)" }
-          }
-          Write-Host "Validated $($iniFiles.Count) skins + themes/manifest.json"
+          Write-Host "Validated $($iniFiles.Count) skins against themes/manifest.json"
 
-      - name: Package portable artifact with starter skins
+      - name: Package portable artifact and SHA-256 checksums
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path dist\themes -Force | Out-Null
@@ -79,15 +53,53 @@ jobs:
           Copy-Item LICENSE dist\LICENSE
           Copy-Item README.md dist\README.md
           Compress-Archive -Path dist\* -DestinationPath RamRocket-x64.zip -Force
+          $zipHash = (Get-FileHash -Path RamRocket-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $exeHash = (Get-FileHash -Path dist\RamRocket.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          @(
+            "$zipHash  RamRocket-x64.zip"
+            "$exeHash  RamRocket.exe"
+          ) | Set-Content -Path SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: RamRocket-x64.zip
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: RamRocket-x64
-          path: RamRocket-x64.zip
+          path: |
+            RamRocket-x64.zip
+            SHA256SUMS.txt
+
+  build-mingw:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 MinGW-w64 UCRT64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+
+      - name: Configure, build & test (MinGW-w64 GCC)
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build-mingw -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-mingw
+          ctest --test-dir build-mingw --output-on-failure
 
   release:
-    needs: build
+    needs: [build, build-mingw]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -101,5 +113,7 @@ jobs:
       - name: Publish GitHub Release on tag
         uses: softprops/action-gh-release@v2
         with:
-          files: RamRocket-x64.zip
+          files: |
+            RamRocket-x64.zip
+            SHA256SUMS.txt
           generate_release_notes: true
